@@ -112,6 +112,14 @@
     },
     "items": [
       {
+        "slug": "arg-intervention-ethics",
+        "no": "No.037",
+        "date": "2026.12.25",
+        "title": "论理性介入他者感性判断时应有的自我审查",
+        "desc": "理性介入从来不是中立的。排除感性会滑向工具理性，供奉感性又会让介入失去作用；真正该做的是解构，并把情绪的命名权与否决权留在对方手里。",
+        "tags": ["#议论","#理性","#感性"]
+      },
+      {
         "slug": "arg-virtual-companionship-subjectivity",
         "no": "No.036",
         "date": "2026.10.23",
