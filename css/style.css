@@ -1676,18 +1676,32 @@ html.do-fade.is-animating.is-rendering .transition-slide {
   position: relative;
 }
 
-/* 顶部悬浮操作栏 */
+/* 顶部悬浮操作栏（完全透明，不遮挡下方正文滚动） */
 .reader-topbar {
   position: fixed; top: 0; right: 0; left: var(--nav-w); height: 70px;
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: flex-end; align-items: center;
   padding: 0 clamp(20px, 5vw, 60px);
-  background: linear-gradient(to bottom, var(--paper) 60%, transparent);
+  background: transparent;
   z-index: 100; pointer-events: none;
 }
 .reader-topbar * { pointer-events: auto; }
 
+/* 左上角标题：落在正文左侧留白区（侧栏右缘 → 正文左缘）的正中 */
+#currentTitle {
+  position: absolute;
+  left: 0;
+  width: max(0px, calc((100% - 800px) / 2));
+  box-sizing: border-box;
+  padding: 0 14px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 目录按钮 */
 .btn-index {
+  margin-left: auto;
   font-family: var(--font-mono); font-size: 12px; font-weight: bold;
   color: var(--ink); border: 1px solid var(--ink); padding: 8px 16px;
   background: transparent; cursor: pointer; transition: all 0.3s;
@@ -1752,6 +1766,17 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 }
 .nav-item:hover { color: var(--red); padding-left: 10px; }
 .nav-item.active { color: var(--red); }
+
+/* 窄屏没有足够左侧留白时，标题回到行首左对齐 */
+@media (max-width: 1160px) {
+  #currentTitle {
+    position: static;
+    width: auto;
+    padding: 0;
+    text-align: left;
+    overflow: visible;
+  }
+}
 
 @media (max-width: 768px) {
   .blog-layout { height: calc(100vh - 60px); }
