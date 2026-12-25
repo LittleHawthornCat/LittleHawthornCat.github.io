@@ -1,6 +1,8 @@
 /* ============================================================
    js/index.js —— 首页（Swup 无刷新架构版）
    由 main.js 在每次进入首页时调用：window.initIndexPage(hash, signal)
+   抽屉的层栈由 main.js 维护（window.__layers），本文件通过
+   window.__indexApi 把层栈同步到 .panel--drawer 的 is-open / z-index
    ============================================================ */
 (function () {
   'use strict';
@@ -233,7 +235,7 @@
     box.className = 'load-error';
     box.innerHTML = `
       <div class="load-error__inner">
-        <div class="load-error__label">DATA / ERROR</div>
+        <div class="load-error__label">АРХИВ / ERROR</div>
         <h1>数据加载失败</h1>
         <p>${err.message}</p>
         <p>请确认 <code>${DATA_URL}</code> 与 <code>index.html</code> 位于同一目录，且通过 HTTP 服务器访问（<code>file://</code> 下浏览器会阻止 fetch）。</p>
@@ -245,31 +247,53 @@
   }
 
   /* ============================================================
-     5. 首页交互（抽屉 / 进度条 / 视差 / Hash 直达）
+     5. 首页交互（抽屉 / 进度条 / 视差）
+     抽屉层栈由 main.js 的 window.__layers 驱动，本文件只负责把
+     层栈渲染到 .panel--drawer 的 is-open / z-index 与浮现动画
      ============================================================ */
-  function initSite(hash, signal) {
-    const sidebarNav = $('sidebarNav');
-    const basePanel = $('hero');
-    const progressBar = $('progressBar');
-    if (!sidebarNav || !basePanel || !progressBar) return;
+  let currentSignal = new AbortController().signal;
+  const observers = new Map();
+  const timers = new Set();
+  let zTop = 10;
 
-    const links = sidebarNav.querySelectorAll('a');
-    const openStack = [];
-    const observers = new Map();
-    const timers = new Set();
-    let zTop = 10;
+  function later(fn, ms) {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      fn();
+    }, ms);
+    timers.add(id);
+    return id;
+  }
 
-    /* ---- 计时器（切页统一清理，避免迟到回调操作旧 DOM） ---- */
-    function later(fn, ms) {
-      const id = setTimeout(() => {
-        timers.delete(id);
-        if (!signal.aborted) fn();
-      }, ms);
-      timers.add(id);
-      return id;
-    }
+  const getPanel = id => document.querySelector(`[data-panel][id="${id}"]`);
 
-    /* ---- 面板内的浮现观察器 ---- */
+  function updateProgress() {
+    const bar = $('progressBar');
+    const base = $('hero');
+    if (!bar || !base) return;
+    const layers = window.__layers || ['hero'];
+    const topId = layers[layers.length - 1];
+    const el = topId === 'hero' ? base : getPanel(topId);
+    const scroller = el ? el.querySelector('.panel-inner') : null;
+    if (!scroller) return;
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    const p = max > 0 ? Math.min(1, scroller.scrollTop / max) : 0;
+    bar.style.transform = `scaleX(${p})`;
+  }
+
+  let progressQueued = false;
+  function queueProgress() {
+    if (progressQueued) return;
+    progressQueued = true;
+    window.pageRafId = requestAnimationFrame(() => {
+      progressQueued = false;
+      updateProgress();
+    });
+  }
+
+  function syncObservers() {
+    observers.forEach(io => io.disconnect());
+    observers.clear();
     document.querySelectorAll('.panel-inner').forEach(inner => {
       const io = new IntersectionObserver((entries) => {
         entries.forEach(entry => {
@@ -281,98 +305,107 @@
       }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 90px 0px' });
       observers.set(inner, io);
     });
+  }
 
-    const getPanel = id => document.querySelector(`[data-panel][id="${id}"]`);
+  function resetReveals(el) {
+    const inner = el.querySelector('.panel-inner');
+    const io = observers.get(inner);
+    const reveals = el.querySelectorAll('.reveal, .stamp-reveal');
+    reveals.forEach(item => {
+      item.classList.remove('in');
+      if (item.classList.contains('stamp-reveal')) {
+        later(() => {
+          if (el.classList.contains('is-open')) item.classList.add('in');
+        }, 300);
+      } else if (io) {
+        io.observe(item);
+      }
+    });
+  }
 
-    function openPanelEl(id) {
+  /* 按当前层栈把抽屉渲染到位（动画开关由 instant 决定） */
+  function applyStack(instant, openedId) {
+    const layers = window.__layers || ['hero'];
+    let style = null;
+    if (instant) {
+      style = document.createElement('style');
+      style.id = 'index-hash-instant';
+      style.textContent = '.panel--drawer, .panel--base { transition: none !important; }';
+      document.head.appendChild(style);
+    }
+
+    zTop = 10 + layers.length - 1;
+    layers.slice(1).forEach((id, i) => {
       const el = getPanel(id);
       if (!el) return;
-      if (el._closeTimer) {
-        clearTimeout(el._closeTimer);
-        timers.delete(el._closeTimer);
-        el._closeTimer = null;
-      }
-      el.style.zIndex = ++zTop;
-      el.classList.add('is-open');
-
-      const inner = el.querySelector('.panel-inner');
-      const io = observers.get(inner);
-      const reveals = el.querySelectorAll('.reveal, .stamp-reveal');
-
-      reveals.forEach(item => {
-        item.classList.remove('in');
-        if (item.classList.contains('stamp-reveal')) {
-          later(() => {
-            if (el.classList.contains('is-open')) item.classList.add('in');
-          }, 300);
-        } else if (io) {
-          io.observe(item);
+      el.style.zIndex = 10 + i;
+      if (!el.classList.contains('is-open')) {
+        el.classList.add('is-open');
+        if (instant) {
+          // 瞬间就位时直接点亮可见内容，避免浮现动画留白
+          el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
+        } else if (id === openedId) {
+          resetReveals(el);
+        } else {
+          el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
         }
-      });
-    }
-
-    function closePanelEl(id) {
-      const el = getPanel(id);
-      if (!el) return;
-      el.classList.remove('is-open');
-
-      const inner = el.querySelector('.panel-inner');
-      const io = observers.get(inner);
-      const reveals = el.querySelectorAll('.reveal, .stamp-reveal');
-      reveals.forEach(item => { if (io) io.unobserve(item); });
-
-      el._closeTimer = later(() => {
-        reveals.forEach(item => item.classList.remove('in'));
-      }, 800);
-    }
-
-    function updateNav() {
-      const topId = openStack.length ? openStack[openStack.length - 1] : 'hero';
-      links.forEach(link => {
-        const id = link.dataset.target;
-        link.classList.toggle('active', id === topId);
-        link.classList.toggle('is-open', openStack.includes(id) && id !== topId);
-      });
-    }
-
-    function toggleSection(id) {
-      window.currentIndexPanel = id;
-      if (id === 'hero') {
-        while (openStack.length) closePanelEl(openStack.pop());
-        updateNav();
-        queueProgress();
-        return;
       }
-      const idx = openStack.indexOf(id);
-      const isTop = idx === openStack.length - 1 && idx !== -1;
+    });
 
-      // 侧栏是导航项而非开关：点已打开的抽屉时保持打开，避免「点日志又回到首页」
-      if (isTop) {
-        // 保持当前抽屉
-      } else if (idx !== -1) {
-        while (openStack.length - 1 > idx) closePanelEl(openStack.pop());
-      } else {
-        openStack.push(id);
-        openPanelEl(id);
+    // 不在栈里的抽屉一律关闭
+    document.querySelectorAll('[data-panel]').forEach(panel => {
+      if (panel.id !== 'hero' && !layers.includes(panel.id)) {
+        panel.classList.remove('is-open');
       }
-      updateNav();
+    });
+
+    if (instant) {
+      window.pageRafId = requestAnimationFrame(() => {
+        window.pageRafId = requestAnimationFrame(() => {
+          if (style) style.remove();
+          updateProgress();
+        });
+      });
+    } else {
       queueProgress();
     }
+  }
 
-    /* ---- 侧栏点击（持久化侧栏 → 每次进首页都重新绑定，signal 兜底） ---- */
-    sidebarNav.addEventListener('click', (e) => {
-      const link = e.target.closest('a');
-      if (!link) return;
-      e.preventDefault();
-      toggleSection(link.dataset.target || 'hero');
-    }, { signal });
+  /* 供 main.js 调用的层栈渲染接口 */
+  window.__indexApi = {
+    // 跨页抵达 index.html：按层栈瞬间就位，无动画
+    sync() {
+      applyStack(true);
+      updateProgress();
+    },
+    // 压入新层：带滑入动画
+    push(id) {
+      applyStack(false, id);
+    },
+    // 弹出顶层：带滑出动画
+    pop() {
+      applyStack(false);
+    },
+    // 一次性回退到首页：所有抽屉同时滑出
+    resetToHero() {
+      applyStack(false);
+    }
+  };
 
+  function initSite(signal) {
+    currentSignal = signal;
+
+    // 进度条滚动监听
+    document.querySelectorAll('.panel-inner').forEach(inner => {
+      inner.addEventListener('scroll', queueProgress, { passive: true, signal });
+    });
+
+    // Esc 等价于点击第 n-1 层入口（回退一层）
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && openStack.length) {
-        closePanelEl(openStack.pop());
-        updateNav();
-        queueProgress();
-      }
+      if (e.key !== 'Escape') return;
+      const layers = window.__layers || ['hero'];
+      if (layers.length <= 1) return;
+      if (typeof window.__layerNav === 'function') window.__layerNav(layers[layers.length - 2]);
     }, { signal });
 
     document.addEventListener('visibilitychange', () => {
@@ -383,41 +416,9 @@
       }
     }, { signal });
 
-    /* ---- 进度条 ---- */
-    let progressQueued = false;
-
-    function currentScroller() {
-      if (!openStack.length) return basePanel.querySelector('.panel-inner');
-      const el = getPanel(openStack[openStack.length - 1]);
-      return el ? el.querySelector('.panel-inner') : null;
-    }
-
-    function updateProgress() {
-      const scroller = currentScroller();
-      if (!scroller) return;
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      const p = max > 0 ? Math.min(1, scroller.scrollTop / max) : 0;
-      progressBar.style.transform = `scaleX(${p})`;
-    }
-
-    function queueProgress() {
-      if (progressQueued || signal.aborted) return;
-      progressQueued = true;
-      window.pageRafId = requestAnimationFrame(() => {
-        progressQueued = false;
-        if (signal.aborted) return;
-        updateProgress();
-      });
-    }
-
-    document.querySelectorAll('.panel-inner').forEach(inner => {
-      inner.addEventListener('scroll', queueProgress, { passive: true, signal });
-    });
-
-    /* ---- 首屏视差（rAF 受全局 pageRafId / signal 管理） ---- */
+    /* ---- 首屏视差 ---- */
     const hero = document.querySelector('.hero');
     const heroLogo = $('heroLogo');
-
     if (hero && heroLogo) {
       let targetX = 0, targetY = 0, currentX = 0, currentY = 0;
       let isAnimating = false;
@@ -458,35 +459,6 @@
       }, { signal });
     }
 
-    /* ---- Hash 直达：从其它页面跳回 index.html#journal 时，无动画开抽屉 ---- */
-    function openFromHash(id) {
-      if (!id || !getPanel(id)) return false;
-
-      // 临时注入 <style>，只关闭面板的滑动过渡，保证"瞬间就位"
-      const style = document.createElement('style');
-      style.id = 'index-hash-instant';
-      style.textContent = '.panel--drawer, .panel--base { transition: none !important; }';
-      document.head.appendChild(style);
-
-      // 清空旧栈，直接压入目标面板
-      while (openStack.length) openStack.pop();
-      openStack.push(id);
-      openPanelEl(id);
-      updateNav();
-      updateProgress();
-
-      // 两帧之后恢复过渡动画（保留站内点击面板时的滑入动效）
-      window.pageRafId = requestAnimationFrame(() => {
-        if (signal.aborted) { style.remove(); return; }
-        window.pageRafId = requestAnimationFrame(() => {
-          if (!signal.aborted) updateProgress();
-          style.remove();
-          window.pageRafId = null;
-        });
-      });
-      return true;
-    }
-
     /* ---- 切页清理 ---- */
     signal.addEventListener('abort', () => {
       timers.forEach(clearTimeout);
@@ -499,8 +471,8 @@
       if (style) style.remove();
     }, { once: true });
 
+    syncObservers();
     updateProgress();
-    if (hash) openFromHash(hash.replace(/^#/, ''));
   }
 
   /* ============================================================
@@ -513,9 +485,8 @@
       if (signal.aborted) return;
       renderSite(data);
       document.body.classList.add('is-ready');
-      // 兜底：导航参数里的 hash 为空时，读一次当前地址栏
-      const target = hash || window.location.hash.replace(/^#/, '');
-      initSite(target, signal);
+      if (window.__updateSidebar) window.__updateSidebar();
+      initSite(signal);
     } catch (err) {
       if (err.name === 'AbortError' || signal.aborted) return;
       console.error('[site]', err);

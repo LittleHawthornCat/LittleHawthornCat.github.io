@@ -1634,28 +1634,40 @@ body:not(.is-ready) .hero-hint {
 /* 重点：过渡属性里要加上 opacity，否则淡入淡出没有效果 */
 .transition-slide {
   transition-property: transform, opacity;
-  transition-duration: 0.5s;
+  transition-duration: 0.78s;
   transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
   transform-origin: left center;
 }
 
-/* ===== 模式 1：跨 Panel 滑出 ===== */
-html.do-slide.is-animating.is-leaving .transition-slide {
-  transform: translateX(100%);
-  position: relative;
-  z-index: 100;
-  box-shadow: -20px 0 50px rgba(0,0,0,0.1);
+/* ===== 模式 1：push —— 新层从右进入覆盖旧层（旧层静止） ===== */
+html.do-push.is-animating.is-leaving .transition-slide {
+  transform: none !important;
+  opacity: 1 !important;
+  transition: none !important;
 }
-html.do-slide.is-animating.is-rendering .transition-slide {
+html.do-push.is-animating.is-rendering .transition-slide {
+  animation: layer-push-in 0.78s var(--drawer-ease) both;
+}
+@keyframes layer-push-in {
+  from { transform: translateX(100%); box-shadow: -30px 0 80px rgba(0, 0, 0, 0.18); }
+  to   { transform: translateX(0);    box-shadow: none; }
+}
+
+/* ===== 模式 2：pop —— 当前层从右离开，露出底下的 n-1 层 ===== */
+html.do-pop.is-animating.is-leaving .transition-slide {
+  transform: translateX(100%);
+  box-shadow: -30px 0 80px rgba(0, 0, 0, 0.18);
+}
+html.do-pop.is-animating.is-rendering .transition-slide {
   transform: none !important;
   transition: none !important;
   opacity: 1 !important;
 }
 
-/* ===== 模式 2：同 Panel 淡入淡出 ===== */
+/* ===== 模式 3：fade —— 自己层 ↔ 专属 HTML（淡化，无位移） ===== */
 html.do-fade.is-animating.is-leaving .transition-slide {
   opacity: 0;
-  transform: none !important; /* 禁止位移 */
+  transform: none !important;
 }
 html.do-fade.is-animating.is-rendering .transition-slide {
   opacity: 0;
