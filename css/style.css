@@ -204,17 +204,6 @@ body::after {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--red) transparent;
-}
-.panel-inner::-webkit-scrollbar { width: 8px; }
-.panel-inner::-webkit-scrollbar-track { background: transparent; }
-.panel-inner::-webkit-scrollbar-thumb {
-  background: var(--red);
-  border: 2px solid var(--paper);
-}
-.panel--ink .panel-inner::-webkit-scrollbar-thumb {
-  border-color: var(--ink);
 }
 
 .wrap {
@@ -1215,14 +1204,6 @@ body:not(.is-ready) .hero-hint {
   inset: 0 0 0 var(--nav-w);
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--red) transparent;
-}
-.page-main::-webkit-scrollbar { width: 8px; }
-.page-main::-webkit-scrollbar-track { background: transparent; }
-.page-main::-webkit-scrollbar-thumb {
-  background: var(--red);
-  border: 2px solid var(--paper);
 }
 
 .loading-text {
@@ -1777,4 +1758,191 @@ html.do-fade.is-animating.is-rendering .transition-slide {
   .reader-topbar { left: 0; }
   .reading-progress { left: 0; }
   .index-overlay { left: 0; }
+}
+
+/* ============================================================
+   20. 滚动条 · 「六边形列车」（方案 A）
+   ------------------------------------------------------------
+   参数取自 plan/design/scrollbar/scrollbar-variant-a-hex-train.json（本地设计稿）。
+   轨道刻度（每 5 个加长） + 竖轨线 + 红块主体（两侧金边） + 上下平行双层 V 帽 + 星带。
+   静止变淡：滚动条伪元素不认 opacity / transition，--sb-a 由 js/scrollbar.js
+   定时步进（约 60fps）推进（滚动 / 向右靠近右缘时恢复 1，静止 2s 淡至 10%）。
+   注意：这些容器不要再裸写 scrollbar-width / scrollbar-color，否则 Chrome 121+
+   会忽略 ::-webkit-scrollbar；Firefox 统一走本节末尾 @supports 兜底。
+   ============================================================ */
+:root {
+  --sb-track-w: 20px;
+  --sb-thumb-w: 12px;
+  --sb-thumb-min: 56px;
+  --sb-cap-h: 5px;
+  --sb-gold-w: 1px;
+  --sb-star-h: 6px;
+  --sb-sp-n: .5;
+  --sb-tick-w: 3px;
+  --sb-long-tick-w: 4.5px;
+  --sb-tick-thick: 1px;
+  --sb-tick-gap: 8px;
+  --sb-tick-pos-x: 6.5px;
+  --sb-long-tick-pos-x: 5px;
+  --sb-rail-w: 1px;
+  --sb-rail-pos-x: 9.5px;
+  --sb-thumb-col: #b32400;
+  --sb-gold-col: #c1a56b;
+  --sb-track-tint: transparent;
+  --sb-a: 1;
+  --sb-cap-top-svg: linear-gradient(transparent, transparent);
+  --sb-cap-bottom-svg: linear-gradient(transparent, transparent);
+  --sb-star-band-svg: linear-gradient(transparent, transparent);
+}
+
+/* 刻度 / 轨线配色：纸面默认，墨色面板反白 */
+.panel-inner,
+.page-main,
+.blog-layout,
+.overlay-inner {
+  --sb-rail-col: rgba(23, 22, 26, .26);
+  --sb-tick-col: rgba(23, 22, 26, .36);
+}
+.panel--ink .panel-inner {
+  --sb-rail-col: rgba(228, 220, 199, .28);
+  --sb-tick-col: rgba(228, 220, 199, .34);
+}
+
+/* ---- 滚动条尺寸（四个滚动容器统一） ---- */
+.panel-inner::-webkit-scrollbar,
+.page-main::-webkit-scrollbar,
+.blog-layout::-webkit-scrollbar,
+.overlay-inner::-webkit-scrollbar { width: var(--sb-track-w); }
+
+.panel-inner::-webkit-scrollbar-button,
+.page-main::-webkit-scrollbar-button,
+.blog-layout::-webkit-scrollbar-button,
+.overlay-inner::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+.panel-inner::-webkit-scrollbar-corner,
+.page-main::-webkit-scrollbar-corner,
+.blog-layout::-webkit-scrollbar-corner,
+.overlay-inner::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---- 轨道：长刻度（每 5 个）+ 短刻度 + 竖轨线 ---- */
+.panel-inner::-webkit-scrollbar-track,
+.page-main::-webkit-scrollbar-track,
+.blog-layout::-webkit-scrollbar-track,
+.overlay-inner::-webkit-scrollbar-track {
+  background-color: var(--sb-track-tint);
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      var(--sb-tick-col) 0 var(--sb-tick-thick),
+      transparent var(--sb-tick-thick) calc(var(--sb-tick-gap) * 5)
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      var(--sb-tick-col) 0 var(--sb-tick-thick),
+      transparent var(--sb-tick-thick) var(--sb-tick-gap)
+    ),
+    linear-gradient(to right, var(--sb-rail-col), var(--sb-rail-col));
+  background-size:
+    var(--sb-long-tick-w) 100%,
+    var(--sb-tick-w) 100%,
+    var(--sb-rail-w) 100%;
+  background-position:
+    var(--sb-long-tick-pos-x) top,
+    var(--sb-tick-pos-x) top,
+    var(--sb-rail-pos-x) top;
+  background-repeat: repeat-y, repeat-y, no-repeat;
+}
+
+/* ---- 滑块：星带 / 顶帽 / 底帽 / 主体上段 / 主体下段（均带两侧金边） ---- */
+.panel-inner::-webkit-scrollbar-thumb,
+.page-main::-webkit-scrollbar-thumb,
+.blog-layout::-webkit-scrollbar-thumb,
+.overlay-inner::-webkit-scrollbar-thumb {
+  min-height: max(var(--sb-thumb-min), calc(var(--sb-cap-h) * 4 + 8px));
+  border-style: solid;
+  border-color: transparent;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  border-left-width: calc((var(--sb-track-w) - var(--sb-thumb-w)) / 2);
+  border-right-width: calc((var(--sb-track-w) - var(--sb-thumb-w)) / 2);
+  background-clip: padding-box;
+  border-radius: 0;
+  background-color: transparent;
+  background-image:
+    var(--sb-star-band-svg),
+    var(--sb-cap-top-svg),
+    var(--sb-cap-bottom-svg),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--sb-gold-col) calc(var(--sb-a) * 100%), transparent) 0 var(--sb-gold-w),
+      color-mix(in srgb, var(--sb-thumb-col) calc(var(--sb-a) * 100%), transparent) var(--sb-gold-w) calc(100% - var(--sb-gold-w)),
+      color-mix(in srgb, var(--sb-gold-col) calc(var(--sb-a) * 100%), transparent) calc(100% - var(--sb-gold-w)) 100%
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--sb-gold-col) calc(var(--sb-a) * 100%), transparent) 0 var(--sb-gold-w),
+      color-mix(in srgb, var(--sb-thumb-col) calc(var(--sb-a) * 100%), transparent) var(--sb-gold-w) calc(100% - var(--sb-gold-w)),
+      color-mix(in srgb, var(--sb-gold-col) calc(var(--sb-a) * 100%), transparent) calc(100% - var(--sb-gold-w)) 100%
+    );
+  background-repeat: no-repeat;
+  background-position:
+    center calc(var(--sb-sp-n) * 100%),
+    center top,
+    center bottom,
+    center calc(var(--sb-cap-h) * 2),
+    center calc(100% - var(--sb-cap-h) * 2);
+  background-size:
+    100% var(--sb-star-h),
+    100% calc(var(--sb-cap-h) * 2),
+    100% calc(var(--sb-cap-h) * 2),
+    100% max(0px, calc(var(--sb-sp-n) * 100% - var(--sb-sp-n) * var(--sb-star-h) - var(--sb-cap-h) * 2)),
+    100% max(0px, calc(100% - var(--sb-sp-n) * 100% + var(--sb-sp-n) * var(--sb-star-h) - var(--sb-star-h) - var(--sb-cap-h) * 2));
+}
+
+/* 星带与上下主体段的接缝落在小数像素时会漏白线；支持 round() 时对齐整像素 */
+@supports (width: round(nearest, 1.4px, 1px)) {
+  .panel-inner::-webkit-scrollbar-thumb,
+  .page-main::-webkit-scrollbar-thumb,
+  .blog-layout::-webkit-scrollbar-thumb,
+  .overlay-inner::-webkit-scrollbar-thumb {
+    --sb-star-top: round(nearest, calc(var(--sb-sp-n) * 100% - var(--sb-sp-n) * var(--sb-star-h)), 1px);
+    background-position:
+      center round(nearest, calc(var(--sb-sp-n) * 100%), 1px),
+      center top,
+      center bottom,
+      center calc(var(--sb-cap-h) * 2),
+      center calc(100% - var(--sb-cap-h) * 2);
+    background-size:
+      100% var(--sb-star-h),
+      100% calc(var(--sb-cap-h) * 2),
+      100% calc(var(--sb-cap-h) * 2),
+      100% max(0px, var(--sb-star-top) - var(--sb-cap-h) * 2),
+      100% max(0px, calc(100% - var(--sb-star-top) - var(--sb-star-h) - var(--sb-cap-h) * 2));
+  }
+}
+
+/* ---- 横向条（文章代码块）：一个红块，不用星帽 / 金线，避免抢戏 ---- */
+.article-content pre::-webkit-scrollbar { height: 8px; }
+.article-content pre::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.article-content pre::-webkit-scrollbar-corner { background: transparent; }
+.article-content pre::-webkit-scrollbar-track { background: transparent; }
+.article-content pre::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb-col);
+  border: 0;
+  border-radius: 0;
+}
+
+/* ---- Firefox 兜底（不支持 ::-webkit-scrollbar 才吃标准属性） ---- */
+@supports not selector(::-webkit-scrollbar) {
+  .panel-inner,
+  .page-main,
+  .blog-layout,
+  .overlay-inner {
+    scrollbar-width: thin;
+    scrollbar-color: #b32400 rgba(127, 110, 80, .10);
+  }
+  .article-content pre {
+    scrollbar-width: thin;
+    scrollbar-color: #b32400 transparent;
+  }
 }
