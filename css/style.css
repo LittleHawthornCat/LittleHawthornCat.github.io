@@ -1763,6 +1763,8 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 /* ============================================================
    20. 滚动条 · 「六边形列车」（方案 A）
    ------------------------------------------------------------
+   适用范围：首页抽屉 .panel-inner、档案/工程 .page-main。
+   日志阅读页 .blog-layout 与目录浮层 .overlay-inner 另用「柔和暗金」圆角条（见本节末尾）。
    参数取自 plan/design/scrollbar/scrollbar-variant-a-hex-train.json（本地设计稿）。
    轨道刻度（每 5 个加长） + 竖轨线 + 红块主体（两侧金边） + 上下平行双层 V 帽 + 星带。
    静止变淡：滚动条伪元素不认 opacity / transition，--sb-a 由 js/scrollbar.js
@@ -1790,6 +1792,10 @@ html.do-fade.is-animating.is-rendering .transition-slide {
   --sb-gold-col: #c1a56b;
   --sb-track-tint: transparent;
   --sb-a: 1;
+  /* 日志阅读页柔和暗金（低饱和） */
+  --sb-soft-gold: #8f7d57;
+  --sb-soft-gold-hover: #7c6b48;
+  --sb-soft-gold-active: #695a3c;
   --sb-cap-top-svg: linear-gradient(transparent, transparent);
   --sb-cap-bottom-svg: linear-gradient(transparent, transparent);
   --sb-star-band-svg: linear-gradient(transparent, transparent);
@@ -1797,9 +1803,7 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 
 /* 刻度 / 轨线配色：纸面默认，墨色面板反白 */
 .panel-inner,
-.page-main,
-.blog-layout,
-.overlay-inner {
+.page-main {
   --sb-rail-col: rgba(23, 22, 26, .26);
   --sb-tick-col: rgba(23, 22, 26, .36);
 }
@@ -1810,25 +1814,17 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 
 /* ---- 滚动条尺寸（四个滚动容器统一） ---- */
 .panel-inner::-webkit-scrollbar,
-.page-main::-webkit-scrollbar,
-.blog-layout::-webkit-scrollbar,
-.overlay-inner::-webkit-scrollbar { width: var(--sb-track-w); }
+.page-main::-webkit-scrollbar { width: var(--sb-track-w); }
 
 .panel-inner::-webkit-scrollbar-button,
-.page-main::-webkit-scrollbar-button,
-.blog-layout::-webkit-scrollbar-button,
-.overlay-inner::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.page-main::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
 .panel-inner::-webkit-scrollbar-corner,
-.page-main::-webkit-scrollbar-corner,
-.blog-layout::-webkit-scrollbar-corner,
-.overlay-inner::-webkit-scrollbar-corner { background: transparent; }
+.page-main::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---- 轨道：长刻度（每 5 个）+ 短刻度 + 竖轨线 ---- */
 .panel-inner::-webkit-scrollbar-track,
-.page-main::-webkit-scrollbar-track,
-.blog-layout::-webkit-scrollbar-track,
-.overlay-inner::-webkit-scrollbar-track {
+.page-main::-webkit-scrollbar-track {
   background-color: var(--sb-track-tint);
   background-image:
     repeating-linear-gradient(
@@ -1855,9 +1851,7 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 
 /* ---- 滑块：星带 / 顶帽 / 底帽 / 主体上段 / 主体下段（均带两侧金边） ---- */
 .panel-inner::-webkit-scrollbar-thumb,
-.page-main::-webkit-scrollbar-thumb,
-.blog-layout::-webkit-scrollbar-thumb,
-.overlay-inner::-webkit-scrollbar-thumb {
+.page-main::-webkit-scrollbar-thumb {
   min-height: max(var(--sb-thumb-min), calc(var(--sb-cap-h) * 4 + 8px));
   border-style: solid;
   border-color: transparent;
@@ -1902,9 +1896,7 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 /* 星带与上下主体段的接缝落在小数像素时会漏白线；支持 round() 时对齐整像素 */
 @supports (width: round(nearest, 1.4px, 1px)) {
   .panel-inner::-webkit-scrollbar-thumb,
-  .page-main::-webkit-scrollbar-thumb,
-  .blog-layout::-webkit-scrollbar-thumb,
-  .overlay-inner::-webkit-scrollbar-thumb {
+  .page-main::-webkit-scrollbar-thumb {
     --sb-star-top: round(nearest, calc(var(--sb-sp-n) * 100% - var(--sb-sp-n) * var(--sb-star-h)), 1px);
     background-position:
       center round(nearest, calc(var(--sb-sp-n) * 100%), 1px),
@@ -1935,14 +1927,52 @@ html.do-fade.is-animating.is-rendering .transition-slide {
 /* ---- Firefox 兜底（不支持 ::-webkit-scrollbar 才吃标准属性） ---- */
 @supports not selector(::-webkit-scrollbar) {
   .panel-inner,
-  .page-main,
-  .blog-layout,
-  .overlay-inner {
+  .page-main {
     scrollbar-width: thin;
     scrollbar-color: #b32400 rgba(127, 110, 80, .10);
   }
   .article-content pre {
     scrollbar-width: thin;
     scrollbar-color: #b32400 transparent;
+  }
+}
+
+/* ============================================================
+   21. 日志阅读页滚动条 · 柔和暗金（圆角低饱和）
+   ------------------------------------------------------------
+   只给 .blog-layout（正文阅读）与 .overlay-inner（目录浮层）——
+   读长文时希望它安静、不抢戏；首页抽屉 / 档案 / 工程仍用「六边形列车」。
+   不做静止变淡（--sb-a 与此无关），圆角胶囊 + 3px 内缩。
+   ============================================================ */
+.blog-layout::-webkit-scrollbar,
+.overlay-inner::-webkit-scrollbar { width: 12px; }
+
+.blog-layout::-webkit-scrollbar-button,
+.overlay-inner::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+.blog-layout::-webkit-scrollbar-corner,
+.overlay-inner::-webkit-scrollbar-corner { background: transparent; }
+
+.blog-layout::-webkit-scrollbar-track,
+.overlay-inner::-webkit-scrollbar-track { background: transparent; }
+
+.blog-layout::-webkit-scrollbar-thumb,
+.overlay-inner::-webkit-scrollbar-thumb {
+  background-color: var(--sb-soft-gold);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+  min-height: 44px;
+}
+.blog-layout::-webkit-scrollbar-thumb:hover,
+.overlay-inner::-webkit-scrollbar-thumb:hover { background-color: var(--sb-soft-gold-hover); }
+.blog-layout::-webkit-scrollbar-thumb:active,
+.overlay-inner::-webkit-scrollbar-thumb:active { background-color: var(--sb-soft-gold-active); }
+
+@supports not selector(::-webkit-scrollbar) {
+  .blog-layout,
+  .overlay-inner {
+    scrollbar-width: thin;
+    scrollbar-color: #8f7d57 transparent;
   }
 }
