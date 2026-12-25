@@ -346,9 +346,9 @@
       const idx = openStack.indexOf(id);
       const isTop = idx === openStack.length - 1 && idx !== -1;
 
+      // 侧栏是导航项而非开关：点已打开的抽屉时保持打开，避免「点日志又回到首页」
       if (isTop) {
-        openStack.pop();
-        closePanelEl(id);
+        // 保持当前抽屉
       } else if (idx !== -1) {
         while (openStack.length - 1 > idx) closePanelEl(openStack.pop());
       } else {
