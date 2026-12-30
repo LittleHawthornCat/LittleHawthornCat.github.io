@@ -323,8 +323,21 @@
     });
   }
 
-  /* 按当前层栈把抽屉渲染到位（动画开关由 instant 决定） */
-  function applyStack(instant, openedId) {
+  /* 被 push 挤下栈的抽屉要瞬间消失：若走 is-open 的过渡，
+     它会和右侧滑入的新层同时反向移动（旧层向右离开 + 新层向左进入） */
+  function closePanelInstant(panel) {
+    panel.style.transition = 'none';
+    panel.classList.remove('is-open');
+    void panel.offsetWidth;
+    panel.style.transition = '';
+    panel.style.zIndex = '';
+  }
+
+  /* 按当前层栈把抽屉渲染到位（动画开关由 instant 决定）
+     mode: 'push' 压入新层（挤掉的旧层瞬间隐藏）
+           'pop' 弹出顶层（当前层向右滑出）
+           'reset' 回首页（抽屉滑出） */
+  function applyStack(instant, openedId, mode) {
     const layers = window.__layers || ['hero'];
     let style = null;
     if (instant) {
@@ -356,9 +369,12 @@
       }
     });
 
-    // 不在栈里的抽屉一律关闭
+    // 不在栈里的抽屉一律关闭；push 时被挤掉的旧层直接隐藏，不参与滑出动画
     document.querySelectorAll('[data-panel]').forEach(panel => {
-      if (panel.id !== 'hero' && !layers.includes(panel.id)) {
+      if (panel.id === 'hero' || layers.includes(panel.id)) return;
+      if (mode === 'push') {
+        if (panel.classList.contains('is-open')) closePanelInstant(panel);
+      } else {
         panel.classList.remove('is-open');
       }
     });
@@ -382,17 +398,17 @@
       applyStack(true);
       updateProgress();
     },
-    // 压入新层：带滑入动画
+    // 压入新层：带滑入动画（挤掉的旧层瞬间隐藏）
     push(id) {
-      applyStack(false, id);
+      applyStack(false, id, 'push');
     },
     // 弹出顶层：带滑出动画
     pop() {
-      applyStack(false);
+      applyStack(false, null, 'pop');
     },
     // 一次性回退到首页：所有抽屉同时滑出
     resetToHero() {
-      applyStack(false);
+      applyStack(false, null, 'reset');
     }
   };
 
