@@ -14,7 +14,7 @@
   function statusClass(s) {
     if (/建造中|进行中/.test(s)) return 'st-build';
     if (/测试/.test(s)) return 'st-test';
-    if (/已投产|已完成|上线/.test(s)) return 'st-done';
+    if (/已投产|已完成|已发布|上线/.test(s)) return 'st-done';
     return '';
   }
 
