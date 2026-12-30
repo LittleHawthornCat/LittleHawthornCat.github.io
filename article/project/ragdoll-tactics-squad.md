@@ -6,7 +6,14 @@
 
 一款大学 5 人团队制作的布娃娃战术小游戏。三人小队穿过 30×30m 的低模森林，探雷、排雷、交火，救起倒下的队友，最后站进东北角的电台黄圈读条 10 秒完成占领。
 
-- **我的贡献**：主程 A——工程架构与公共接口、相机 / 输入 / 交互、游戏状态与电台占领、敌人 AI，以及工程整合。
+- **我的贡献**：主程 A——负责工程架构与公共接口、相机 / 输入 / 交互、游戏状态与电台占领、敌人 AI 及工程整合：
+  - **第 1 天**：初始化 Vite + TS + Three.js + Rapier 工程与目录；定义 EventBus、Data/Types 等公共接口，以及 LevelData（固定雷、随机雷规则与种子、8 名敌人配置）、CaptureManager 接口与事件，跑通 `npm run dev`。
+  - **第 2 天**：完成 TacticalCamera、InputManager、InteractionManager 的统一悬停判定与 F 分发；实现 GameState / Reset / Pause / Stats 与 CaptureManager 基础占领读条。
+  - **第 3 天**：编写并接入 EnemyAI 状态机、感知与三类敌人参数；完成 8 名敌人布娃娃接入与占领点敌人清空判定。
+  - **第 4 天**：参与查漏补缺、接口修复、`npm run build`、线上部署与可玩性测试。
+  - **第 5 天**：根据 Playtest 反馈修复影响操作的问题。
+  - **第 6 天**：锁定最终版并更新线上 `dist/`，整理 Playtest 迭代改动与代表性 commit 记录。
+  - **第 7 天**：参与提交目录结构检查，确认无 `node_modules` 与 `.git`，并核对提交历史。
 - **源码仓库**：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
 - **可玩链接**：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
 
