@@ -15,7 +15,6 @@
   - **第 6 天**：锁定最终版并更新线上 `dist/`，整理 Playtest 迭代改动与代表性 commit 记录。
   - **第 7 天**：参与提交目录结构检查，确认无 `node_modules` 与 `.git`，并核对提交历史。
 - **源码仓库**：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
-- **可玩链接**：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
 
 ## 立即试玩
 
@@ -41,8 +40,3 @@
 ## 技术栈
 
 TypeScript、Vite、Three.js 与 Rapier3D；纯前端构建，无后端、无外部音频素材（音效由 Web Audio 合成），由 GitHub Actions 自动构建并部署到 GitHub Pages。
-
-## 链接
-
-- 可玩链接：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
-- 源码仓库：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
