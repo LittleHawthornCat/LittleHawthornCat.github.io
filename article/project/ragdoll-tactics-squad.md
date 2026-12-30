@@ -4,7 +4,11 @@
 
 ## 概述
 
-一款纯前端的战术小队小游戏。三人小队穿过 30×30m 的低模森林，探雷、排雷、交火，救起倒下的队友，最后站进东北角的电台黄圈读条 10 秒完成占领。
+一款大学 5 人团队制作的布娃娃战术小游戏。三人小队穿过 30×30m 的低模森林，探雷、排雷、交火，救起倒下的队友，最后站进东北角的电台黄圈读条 10 秒完成占领。
+
+- **我的贡献**：主程 A——工程架构与公共接口、相机 / 输入 / 交互、游戏状态与电台占领、敌人 AI，以及工程整合。
+- **源码仓库**：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
+- **可玩链接**：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
 
 ## 立即试玩
 
@@ -33,5 +37,5 @@ TypeScript、Vite、Three.js 与 Rapier3D；纯前端构建，无后端、无外
 
 ## 链接
 
-- 试玩：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
-- 仓库：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
+- 可玩链接：[berhbro.github.io/ragdoll-tactics-squad](https://berhbro.github.io/ragdoll-tactics-squad/)
+- 源码仓库：[github.com/berhbro/ragdoll-tactics-squad](https://github.com/berhbro/ragdoll-tactics-squad)
