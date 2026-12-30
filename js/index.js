@@ -349,6 +349,10 @@
         } else {
           el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
         }
+      } else if (instant) {
+        // 面板已是打开状态、内容刚被 renderSite 重建：补点亮新节点，
+        // 否则它们留在 opacity:0 且没人 observe（表现为空白但可点击）
+        el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
       }
     });
 
@@ -484,6 +488,9 @@
       const data = await loadSiteData(signal);
       if (signal.aborted) return;
       renderSite(data);
+      // renderSite 会重建列表节点；若当前抽屉已经打开（跨页回到 index.html#xxx），
+      // 需要重新点亮新节点的 .reveal/.stamp-reveal，否则内容不可见但可点击
+      if (window.__indexApi) window.__indexApi.sync(window.__layers);
       document.body.classList.add('is-ready');
       if (window.__updateSidebar) window.__updateSidebar();
       initSite(signal);
