@@ -95,6 +95,11 @@
         "slug": "ragdoll-tactics-squad",
         "no": "05", "name": "布娃娃战术小队", "nameEn": "Ragdoll Tactics Squad",
         "tag": "Web · Tactical Game", "year": "2026", "status": "已发布"
+      },
+      {
+        "slug": "itemforge",
+        "no": "06", "name": "炼题工坊", "nameEn": "ItemForge",
+        "tag": "Python · AI Agent", "year": "2026", "status": "已完成"
       }
     ]
   },
