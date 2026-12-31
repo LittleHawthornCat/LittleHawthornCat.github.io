@@ -87,7 +87,6 @@
       card.href = articleUrl('about.html', c, String(i + 1));
       card.style.color = 'inherit';
       card.style.textDecoration = 'none';
-      card.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       card.innerHTML = `
         <div class="card-top"><span>${c.no}</span><span>${c.date}</span></div>
         <div class="card-body">
@@ -115,7 +114,6 @@
       a.className = 'work reveal';
       a.href = articleUrl('project.html', it, String(i + 1));
       a.setAttribute('aria-label', it.name);
-      a.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       a.innerHTML = `
         <span class="work-no">${it.no}</span>
         <span class="work-name">${it.name}<em>${it.nameEn || ''}</em></span>
@@ -155,7 +153,6 @@
       const a = document.createElement('a');
       a.className = 'log-item reveal';
       a.href = articleUrl('blog.html', it, String(i + 1));
-      a.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       a.innerHTML = `
         <div class="li-meta"><span class="no">${it.no}</span><span>${it.date}</span></div>
         <div>
@@ -296,13 +293,17 @@
     observers.clear();
     document.querySelectorAll('.panel-inner').forEach(inner => {
       const io = new IntersectionObserver((entries) => {
+        let k = 0;
         entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            later(() => entry.target.classList.add('in'), 80);
-            io.unobserve(entry.target);
-          }
+          if (!entry.isIntersecting) return;
+          // 浮现延迟按「这次一起进入视口的顺序」给小幅错落，
+          // 不再沿用列表里的固定序号（原来末尾项要等 1s+，快速下滑会明显卡顿）
+          entry.target.style.setProperty('--reveal-delay', Math.min(k * 0.05, 0.2).toFixed(2) + 's');
+          k += 1;
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
         });
-      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 90px 0px' });
+      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 120px 0px' });
       observers.set(inner, io);
     });
   }
