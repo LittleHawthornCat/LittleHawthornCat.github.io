@@ -11,6 +11,12 @@
 - **我的贡献**：B（主程 / 接口 + 骨架）——定模块接口与数据文件路径，写 `run.py` 步骤骨架、`config/models.yaml` 模型池与预算、token / 调用次数 / 耗时日志，负责整体联调；后段实现 `web/app.py` FastAPI 服务（接口、后台运行与状态管理）。
 - **源码仓库**：[github.com/GBU-GEC019F/ItemForge](https://github.com/GBU-GEC019F/ItemForge)
 
+## 在线演示
+
+<a href="https://gbu-gec019f.github.io/ItemForge/demo/" target="_blank" rel="noopener noreferrer">打开在线演示（模拟界面，新标签页） →</a>
+
+无需安装、无需 API Key：界面与真实工作台一致，使用预置样例数据模拟「出题要求 → 模型阵容 → 运行判定 → 导出」全流程，不调用真实模型。
+
 ## 主要功能
 
 - **三步 Web 界面**：出题要求（知识点、题型分值、难度与条件结构，实时生成出题简报）→ 模型阵容（出题、2–4 个盲做池、评审，模型与档位去重）→ 运行与判定进度。
