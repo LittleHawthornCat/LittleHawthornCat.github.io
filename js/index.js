@@ -87,6 +87,7 @@
       card.href = articleUrl('about.html', c, String(i + 1));
       card.style.color = 'inherit';
       card.style.textDecoration = 'none';
+      card.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       card.innerHTML = `
         <div class="card-top"><span>${c.no}</span><span>${c.date}</span></div>
         <div class="card-body">
@@ -114,6 +115,7 @@
       a.className = 'work reveal';
       a.href = articleUrl('project.html', it, String(i + 1));
       a.setAttribute('aria-label', it.name);
+      a.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       a.innerHTML = `
         <span class="work-no">${it.no}</span>
         <span class="work-name">${it.name}<em>${it.nameEn || ''}</em></span>
@@ -153,6 +155,7 @@
       const a = document.createElement('a');
       a.className = 'log-item reveal';
       a.href = articleUrl('blog.html', it, String(i + 1));
+      a.style.setProperty('--reveal-delay', (0.1 * (i + 1)).toFixed(1) + 's');
       a.innerHTML = `
         <div class="li-meta"><span class="no">${it.no}</span><span>${it.date}</span></div>
         <div>
@@ -294,17 +297,33 @@
     document.querySelectorAll('.panel-inner').forEach(inner => {
       const io = new IntersectionObserver((entries) => {
         let k = 0;
+        const now = performance.now();
         entries.forEach(entry => {
           if (!entry.isIntersecting) return;
-          // 浮现延迟按「这次一起进入视口的顺序」给小幅错落，
-          // 不再沿用列表里的固定序号（原来末尾项要等 1s+，快速下滑会明显卡顿）
-          entry.target.style.setProperty('--reveal-delay', Math.min(k * 0.05, 0.2).toFixed(2) + 's');
-          k += 1;
-          entry.target.classList.add('in');
-          io.unobserve(entry.target);
+          const el = entry.target;
+          const openedAt = el.__revealOpenAt || 0;
+          if (openedAt && now - openedAt < 500) {
+            // 面板刚推入时的入场错落：沿用列表序号延迟并补上原 80ms 节奏，
+            // 让窗口滑入过程中条目依次弹出
+            const base = el.__entryDelay || 0;
+            el.style.setProperty('--reveal-delay', (base + 0.08).toFixed(2) + 's');
+          } else {
+            // 滚动进入视口：等真正进入视口后再错落弹出，延迟上限 0.3s，
+            // 既有逐条上浮的观感，又不会在猛地下滑时卡住
+            el.style.setProperty('--reveal-delay', (0.06 + Math.min(k * 0.06, 0.24)).toFixed(2) + 's');
+            k += 1;
+          }
+          el.classList.add('in');
+          io.unobserve(el);
         });
-      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 120px 0px' });
+      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 30px 0px' });
       observers.set(inner, io);
+      // 只观察已打开面板里尚未显示的条目（关闭的抽屉留给 resetReveals 入栈时再观察）；
+      // 初始就有 .in 的（同屏首屏）不再观察
+      const drawer = inner.closest('.panel--drawer');
+      if (!drawer || drawer.classList.contains('is-open')) {
+        inner.querySelectorAll('.reveal:not(.in)').forEach(item => io.observe(item));
+      }
     });
   }
 
@@ -312,6 +331,7 @@
     const inner = el.querySelector('.panel-inner');
     const io = observers.get(inner);
     const reveals = el.querySelectorAll('.reveal, .stamp-reveal');
+    const openedAt = performance.now();
     reveals.forEach(item => {
       item.classList.remove('in');
       if (item.classList.contains('stamp-reveal')) {
@@ -319,8 +339,28 @@
           if (el.classList.contains('is-open')) item.classList.add('in');
         }, 300);
       } else if (io) {
+        if (item.__entryDelay === undefined) {
+          item.__entryDelay = parseFloat(item.style.getPropertyValue('--reveal-delay')) || 0;
+        }
+        item.style.setProperty('--reveal-delay', item.__entryDelay.toFixed(2) + 's');
+        item.__revealOpenAt = openedAt;
         io.observe(item);
       }
+    });
+  }
+
+  /* 瞬间就位时只点亮当前视口内的条目；下方内容留给观察器，滚动时再逐条弹出 */
+  function revealVisibleNow(el) {
+    const inner = el.querySelector('.panel-inner');
+    const root = inner ? inner.getBoundingClientRect() : null;
+    const items = el.querySelectorAll('.reveal, .stamp-reveal');
+    items.forEach(item => {
+      if (!root || item.classList.contains('stamp-reveal')) {
+        item.classList.add('in');
+        return;
+      }
+      const b = item.getBoundingClientRect();
+      if (b.top < root.bottom && b.bottom > root.top) item.classList.add('in');
     });
   }
 
@@ -356,17 +396,17 @@
       if (!el.classList.contains('is-open')) {
         el.classList.add('is-open');
         if (instant) {
-          // 瞬间就位时直接点亮可见内容，避免浮现动画留白
-          el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
+          // 瞬间就位时直接点亮视口内内容，避免浮现动画留白
+          revealVisibleNow(el);
         } else if (id === openedId) {
           resetReveals(el);
         } else {
           el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
         }
       } else if (instant) {
-        // 面板已是打开状态、内容刚被 renderSite 重建：补点亮新节点，
+        // 面板已是打开状态、内容刚被 renderSite 重建：补点亮视口内的新节点，
         // 否则它们留在 opacity:0 且没人 observe（表现为空白但可点击）
-        el.querySelectorAll('.reveal, .stamp-reveal').forEach(item => item.classList.add('in'));
+        revealVisibleNow(el);
       }
     });
 
