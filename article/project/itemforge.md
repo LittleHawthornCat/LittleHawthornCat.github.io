@@ -9,7 +9,7 @@
 流程：**出题要求 → 约束 → 出题 → 盲解 → 独立评审与回代 → 题目、判定、日志**。
 
 - **我的贡献**：B（主程 / 接口 + 骨架）——定模块接口与数据文件路径，写 `run.py` 步骤骨架、`config/models.yaml` 模型池与预算、token / 调用次数 / 耗时日志，负责整体联调；后段实现 `web/app.py` FastAPI 服务（接口、后台运行与状态管理）。
-- **源码仓库**：[github.com/berhbro/ItemForge](https://github.com/berhbro/ItemForge)
+- **源码仓库**：[github.com/GBU-GEC019F/ItemForge](https://github.com/GBU-GEC019F/ItemForge)
 
 ## 主要功能
 
