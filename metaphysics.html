@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>内与外 · 物质的循环</title>
+<link rel="preconnect" href="https://miaoda.feishu.cn" />
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@300;400;500&family=Noto+Sans+SC:wght@300;400&display=swap" />
+<style>
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    overflow-x:hidden;
+    background:#05080b;
+    color:#e6eef2;
+    font-family:"Noto Serif SC","Songti SC","Source Han Serif SC","SimSun",serif;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ===== 第一屏：图 ===== */
+  .hero{
+    position:relative;
+    height:100vh;height:100svh;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:clamp(4px,1vh,14px);
+    padding:clamp(14px,2.6vh,36px) 18px clamp(30px,5vh,52px);
+    background:
+      radial-gradient(58% 58% at 50% 45%, #121e29 0%, #0a1119 46%, #05080b 80%, #030507 100%);
+    overflow:hidden;
+  }
+  .hero::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(125% 95% at 50% 50%, transparent 52%, rgba(0,0,0,.62) 100%);
+  }
+
+  .head{position:relative;z-index:2;text-align:center;}
+  .eyebrow{
+    margin:0 0 .75em;
+    font-family:"Noto Sans SC",system-ui,sans-serif;
+    font-size:11px;letter-spacing:.44em;text-indent:.44em;
+    color:#6d8794;
+  }
+  h1{
+    margin:0;font-weight:400;
+    font-size:clamp(23px,3vh,33px);
+    letter-spacing:.36em;text-indent:.36em;
+    color:#eef6fa;
+  }
+  .sub{
+    margin:.85em 0 0;
+    font-family:"Noto Sans SC",system-ui,sans-serif;
+    font-size:clamp(11px,1.45vh,13px);
+    letter-spacing:.15em;color:#839ba8;
+  }
+
+  .canvas{
+    position:relative;z-index:2;
+    width:min(92vw, 70vh, 880px);
+    aspect-ratio:1 / 1;
+    display:grid;place-items:center;
+  }
+  svg{width:100%;height:100%;display:block;overflow:visible;}
+  #mist{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+
+  .diagram{
+    transform-box:fill-box;transform-origin:center;
+    animation:rise 1s cubic-bezier(.22,.8,.2,1) both;
+  }
+  @keyframes rise{from{opacity:.45;transform:scale(.97);}to{opacity:1;transform:scale(1);}}
+
+  /* 悬停聚焦 */
+  .grp{transition:opacity .45s ease, filter .45s ease;}
+  svg:has(.grp:hover) .grp:not(:hover){opacity:.34;}
+  .grp:hover{filter:brightness(1.22);cursor:default;}
+
+  /* 文字 */
+  .t-outer{font-size:38px;fill:#d5eef8;letter-spacing:.4em;}
+  .t-inner{font-size:30px;fill:#ffd9a8;letter-spacing:.3em;}
+  .t-body{font-size:23px;fill:#cfe2eb;letter-spacing:.35em;}
+  .lbl{font-size:28px;letter-spacing:.16em;writing-mode:vertical-rl;text-orientation:upright;
+       paint-order:stroke;stroke:#080d12;stroke-width:7px;stroke-linejoin:round;}
+
+  /* 环流：整圈刻符绕心转动 */
+  .chev{
+    transform-box:view-box;transform-origin:500px 500px;
+    animation:rot 20s linear infinite;
+  }
+  .chev-i{animation:rotR 15s linear infinite;}
+  .chev path{
+    fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.55;
+  }
+  .chev-o path{stroke:#a9dcf0;}
+  .chev-i path{stroke:#ffd9a8;}
+  @keyframes rot{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+  @keyframes rotR{from{transform:rotate(0deg);}to{transform:rotate(-360deg);}}
+
+  .body-halo{animation:pulse 7.5s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{stroke-opacity:.07;}50%{stroke-opacity:.18;}}
+
+  .orbit{transform-box:fill-box;transform-origin:center;animation:spin 220s linear infinite;}
+  @keyframes spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+
+  /* ===== 中心：云雾凝聚成「意识」二字 ===== */
+  .mind-hit{cursor:default;}
+  .mind-halo{opacity:0;transition:opacity 1.1s ease;pointer-events:none;}
+  .mind.active .mind-halo{opacity:1;}
+
+  /* 下滑提示 */
+  .hint{
+    position:absolute;left:50%;bottom:clamp(12px,2.4vh,26px);transform:translateX(-50%);
+    z-index:3;display:flex;flex-direction:column;align-items:center;gap:8px;
+    font-family:"Noto Sans SC",system-ui,sans-serif;font-size:10.5px;letter-spacing:.4em;text-indent:.4em;
+    color:#5f7a88;transition:opacity .6s ease;
+    animation:bob 2.6s ease-in-out infinite;
+  }
+  .hint i{display:block;width:1px;height:22px;background:linear-gradient(#5f7a88, transparent);}
+  @keyframes bob{0%,100%{transform:translate(-50%,0);}50%{transform:translate(-50%,5px);}}
+  .hint.gone{opacity:0;}
+
+  /* ===== 第二屏：文案 ===== */
+  .copy{
+    position:relative;
+    min-height:100vh;min-height:100svh;
+    display:flex;align-items:center;justify-content:center;
+    padding:clamp(40px,9vh,110px) 24px;
+    background:
+      radial-gradient(70% 50% at 50% 0%, rgba(26,42,56,.55) 0%, rgba(6,10,14,0) 60%),
+      linear-gradient(#05080b, #04070a);
+  }
+  .copy::before{
+    content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);
+    width:min(760px,84vw);height:1px;
+    background:linear-gradient(90deg, transparent, rgba(150,200,220,.28), transparent);
+  }
+  .copy article{width:100%;max-width:33em;}
+
+  .kicker{
+    margin:0 0 2.2em;
+    font-family:"Noto Sans SC",system-ui,sans-serif;
+    font-size:10.5px;letter-spacing:.5em;text-indent:.5em;
+    color:#63798a;
+  }
+  .copy h2{
+    margin:0 0 1.5em;font-weight:400;
+    font-size:clamp(20px,2.6vh,25px);
+    letter-spacing:.18em;color:#eaf4f9;
+  }
+  .copy h3{
+    margin:2.8em 0 1.4em;font-weight:400;
+    font-size:clamp(15.5px,1.9vh,17.5px);
+    letter-spacing:.16em;color:#dcecf5;
+  }
+  .copy h3::before{
+    content:"";display:inline-block;
+    width:1.3em;height:1px;margin-right:.9em;vertical-align:.3em;
+    background:linear-gradient(90deg, rgba(160,200,220,.45), rgba(160,200,220,.06));
+  }
+  .copy .rule{
+    height:1px;margin:2.6em 0;
+    background:linear-gradient(90deg, rgba(160,200,220,.2), rgba(160,200,220,0) 70%);
+  }
+  .copy p{
+    margin:0 0 1.7em;
+    font-size:clamp(15px,1.65vh,16.5px);
+    line-height:2.05;
+    letter-spacing:.045em;
+    color:#b3c5ce;
+    text-align:left;
+  }
+  .copy p em{font-style:normal;color:#e7f3fa;}
+  .copy .end{
+    margin-top:3em;padding-top:1.6em;
+    border-top:1px solid rgba(160,200,220,.14);
+    font-family:"Noto Sans SC",system-ui,sans-serif;
+    font-size:11px;letter-spacing:.44em;text-indent:.44em;
+    color:#6d8794;text-align:left;
+  }
+
+  /* 逐段浮现（滚动到哪一段，哪一段浮起） */
+  .copy .rv{opacity:0;transform:translateY(14px);transition:opacity .9s ease, transform .9s cubic-bezier(.22,.8,.2,1);}
+  .copy .rv.in{opacity:1;transform:none;}
+
+  @media (prefers-reduced-motion: reduce){
+    .diagram,.body-halo,.orbit,.hint,.chev{animation:none !important;}
+    .chev path{opacity:.55 !important;}
+    .copy .rv{opacity:1 !important;transform:none !important;}
+    html{scroll-behavior:auto;}
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== 第一屏：结构图 ===== -->
+<section class="hero" id="top">
+  <header class="head">
+    <p class="eyebrow">形而上学 · 世界结构</p>
+    <h1>内与外</h1>
+    <p class="sub">感知在先，行动在后；物质在两层之间循环</p>
+  </header>
+
+  <div class="canvas">
+    <svg viewBox="0 0 1000 1000" role="img" aria-label="同心结构图：外层大环为外在物质，内层小环为内在物质，两环之间的虚线圆为身体边界；左侧箭头自外向内为感知，右侧箭头自内向外为行动，两环各自环流。">
+
+      <defs>
+        <radialGradient id="core" cx="50%" cy="50%" r="50%">
+          <stop offset="0%"   stop-color="#ffc98a" stop-opacity=".26" />
+          <stop offset="45%"  stop-color="#ffc98a" stop-opacity=".075" />
+          <stop offset="100%" stop-color="#ffc98a" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- 感知：外(冷) → 内(暖) -->
+        <linearGradient id="perGrad" gradientUnits="userSpaceOnUse" x1="118" y1="500" x2="305" y2="500">
+          <stop offset="0%"   stop-color="#9fe0f2" stop-opacity=".05" />
+          <stop offset="18%"  stop-color="#9fe0f2" stop-opacity="1" />
+          <stop offset="100%" stop-color="#ffcd8a" stop-opacity="1" />
+        </linearGradient>
+
+        <!-- 行动：内(暖) → 外(冷) -->
+        <linearGradient id="actGrad" gradientUnits="userSpaceOnUse" x1="695" y1="500" x2="882" y2="500">
+          <stop offset="0%"   stop-color="#ffcd8a" stop-opacity=".05" />
+          <stop offset="18%"  stop-color="#ffcd8a" stop-opacity="1" />
+          <stop offset="100%" stop-color="#9fe0f2" stop-opacity="1" />
+        </linearGradient>
+
+        <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="10" />
+        </filter>
+        <filter id="soft2" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+
+        <path id="arcOuter" d="M 389.8 115.5 A 400 400 0 0 1 610.2 115.5" fill="none" />
+        <path id="arcBody"  d="M 433.6 212.6 A 295 295 0 0 1 566.4 212.6" fill="none" />
+        <path id="arcInner" d="M 424.6 347.6 A 170 170 0 0 1 575.4 347.6" fill="none" />
+      </defs>
+
+      <g class="diagram">
+
+        <circle class="orbit" cx="500" cy="500" r="468" fill="none"
+                stroke="#8fb6c8" stroke-opacity=".14" stroke-width=".9" stroke-dasharray="1 13" />
+
+        <circle cx="500" cy="500" r="150" fill="url(#core)" />
+
+        <!-- ===== 外在物质 ===== -->
+        <g class="grp grp-outer">
+          <circle cx="500" cy="500" r="401.5" fill="none" stroke="#8fd0e8" stroke-opacity=".05" stroke-width="86" filter="url(#soft)" />
+          <circle cx="500" cy="500" r="401.5" fill="none" stroke="#8fd0e8" stroke-opacity=".07" stroke-width="53" />
+          <circle cx="500" cy="500" r="375" fill="none" stroke="#a9dcf0" stroke-opacity=".55" stroke-width="1.2" />
+          <circle cx="500" cy="500" r="428" fill="none" stroke="#a9dcf0" stroke-opacity=".32" stroke-width="1.2" />
+          <g class="chev chev-o"></g>
+          <text class="t-outer"><textPath href="#arcOuter" startOffset="50%" text-anchor="middle">外在物质</textPath></text>
+        </g>
+
+        <!-- ===== 内在物质 ===== -->
+        <g class="grp grp-inner">
+          <circle cx="500" cy="500" r="173" fill="none" stroke="#f5c894" stroke-opacity=".07" stroke-width="70" filter="url(#soft)" />
+          <circle cx="500" cy="500" r="173" fill="none" stroke="#f5c894" stroke-opacity=".105" stroke-width="46" />
+          <circle cx="500" cy="500" r="150" fill="none" stroke="#f7cfa0" stroke-opacity=".62" stroke-width="1.2" />
+          <circle cx="500" cy="500" r="196" fill="none" stroke="#f7cfa0" stroke-opacity=".4" stroke-width="1.2" />
+          <g class="chev chev-i"></g>
+          <text class="t-inner"><textPath href="#arcInner" startOffset="50%" text-anchor="middle">内在物质</textPath></text>
+        </g>
+
+        <!-- ===== 身体边界 ===== -->
+        <g class="grp grp-body">
+          <circle class="body-halo" cx="500" cy="500" r="285" fill="none"
+                  stroke="#bcd6e2" stroke-opacity=".1" stroke-width="16" filter="url(#soft)" />
+          <circle cx="500" cy="500" r="285" fill="none"
+                  stroke="#dceaf2" stroke-opacity=".7" stroke-width="1.3"
+                  stroke-dasharray="2 10" stroke-linecap="round" />
+          <text class="t-body"><textPath href="#arcBody" startOffset="50%" text-anchor="middle">身体边界</textPath></text>
+        </g>
+
+        <!-- ===== 感知：外 → 内（左） ===== -->
+        <g class="grp grp-per">
+          <path d="M 118 500 Q 200 482 277 498" fill="none" stroke="url(#perGrad)"
+                stroke-width="18" stroke-opacity=".24" filter="url(#soft2)" stroke-linecap="round" />
+          <path d="M 118 500 Q 200 482 277 498" fill="none" stroke="url(#perGrad)"
+                stroke-width="6" stroke-linecap="round" />
+          <path d="M 305 500 L 277 488 L 277 512 Z" fill="#ffcd8a" />
+          <text class="lbl" x="168" y="433" text-anchor="middle" fill="#a9dcf0">感知</text>
+        </g>
+
+        <!-- ===== 行动：内 → 外（右） ===== -->
+        <g class="grp grp-act">
+          <path d="M 695 500 Q 777 482 854 498" fill="none" stroke="url(#actGrad)"
+                stroke-width="18" stroke-opacity=".24" filter="url(#soft2)" stroke-linecap="round" />
+          <path d="M 695 500 Q 777 482 854 498" fill="none" stroke="url(#actGrad)"
+                stroke-width="6" stroke-linecap="round" />
+          <path d="M 882 500 L 854 488 L 854 512 Z" fill="#9fe0f2" />
+          <text class="lbl" x="832" y="433" text-anchor="middle" fill="#ffd9a8">行动</text>
+        </g>
+
+        <!-- ===== 中心：悬停时云雾析出、凝聚成字 ===== -->
+        <g class="mind" id="mind">
+          <circle class="mind-halo" cx="500" cy="500" r="126" fill="url(#core)" />
+          <circle class="mind-hit" id="mindHit" cx="500" cy="500" r="150" fill="transparent" />
+        </g>
+
+      </g>
+    </svg>
+    <canvas id="mist"></canvas>
+  </div>
+
+  <div class="hint" id="hint"><span>下滑</span><i></i></div>
+</section>
+
+<!-- ===== 第二屏：文案 ===== -->
+<section class="copy" id="copy">
+  <article>
+    <p class="kicker rv">一元二分论</p>
+    <h2 class="rv">没有物质和意识两个东西</h2>
+
+    <p class="rv">
+      没有物质和意识两个东西，没有物质决定意识。是<em>一个东西</em>，从里面分出了内外。
+    </p>
+
+    <p class="rv">
+      这个区分很关键。无论是主观唯心主义还是机械唯物主义，它们都是二元论，即要先有“物质”和“意识”两个项，才能谈谁决定谁。但“谁更根本”这个问题本身不成立——你能观察到两个东西互相影响，你观察不到某一个“更根本”。那是加在事实上面的一个等级判定，事实里没有。
+    </p>
+
+    <p class="rv">所以我不要这个框架。</p>
+
+    <div class="rule rv"></div>
+
+    <h3 class="rv">分内外，定界线</h3>
+
+    <p class="rv">
+      物质是一个东西。它在某个时点分出了内外：一边是内闭环的回路，一边是外循环的条件。
+    </p>
+
+    <p class="rv">
+      <em>“能自己转”</em>是这条界线的实质。不是膜，也不是皮肤，虽然膜和皮肤恰好长在这种回路的边界上。一个系统内部有闭合的回路，它对外部就有相对独立性——它的下一步主要不由外部输入决定，而由它自己的当前状态决定。
+    </p>
+
+    <p class="rv">
+      脑膜是这样一层，身体边界也是这样一层。跨层的回路当然存在（感知、行动、实践），但它们不否定内部回路，只是多了几条通路。
+    </p>
+
+    <div class="rule rv"></div>
+
+    <h3 class="rv">意识是什么</h3>
+
+    <p class="rv">
+      意识是这一层或那几层系统的整体状态。它是<em>涌现</em>的：整体具有部分不具备的性质。
+    </p>
+
+    <p class="rv">
+      但它不是一个独立发力的东西。效力在回路里，不在它身上。它更像旋律：旋律是弦振动的整体模式，它不单独拨动琴弦，它就是那个振动本身。
+    </p>
+
+    <p class="rv">
+      所以，意识能被物质状态改变，但它不能反过来单独改变物质状态。你能改的永远是承载它的那个回路。
+    </p>
+
+    <div class="rule rv"></div>
+
+    <h3 class="rv">实践是什么</h3>
+
+    <p class="rv">
+      实践是内部回路与外部条件之间的耦合，包括行动与感知。
+    </p>
+
+    <p class="rv">
+      两个系统各自保持内部闭环，同时通过边界互相调节。你吃一口饭，身体状态变了，看世界的方式变了，下一步接触什么也变了，又改变身体状态——这是回路，不是单向因果链。
+    </p>
+
+    <div class="rule rv"></div>
+
+    <h3 class="rv">结论：分化后没有第一因</h3>
+
+    <p class="rv">
+      分化之前，没有内外，谈不上谁先谁后。分化之后，两边各有闭环，双向调节。
+    </p>
+
+    <p class="rv">
+      强度是不对称的：外部改内部容易，内部改外部难。外部有物理规律，约束硬。但这叫<em>不对称</em>，不叫本原。
+    </p>
+
+    <p class="rv">
+      辩证唯物主义如果读成本体论，就是在这个位置出错：把不对称读成了本原，把“约束更强”读成了“更根本”。“决定与反作用”经常被误解——两个东西都在作用，凭什么说一个是决定、一个是反作用？只靠时间先后？时间先后只支持“更早”，支持不了“更根本”。所以这里的“决定”，更准确的说是“强作用”。
+    </p>
+
+    <p class="rv">
+      如果读成认识论，那就是另一回事：解释任何现象，先查硬约束，再查软约束，并且不做单向归因。这个规范可操作、可检验，我接受。
+    </p>
+
+    <div class="rule rv"></div>
+
+    <h3 class="rv">三条限定</h3>
+
+    <p class="rv">
+      一、意识在哪一层涌现，我不指定。脑层、身体层、多层嵌套，涌现论内部还在争，没有定论。这是科学问题，不是形而上问题。这个框架只承诺一件事：意识是物质系统的整体属性，不是独立实体。具体在哪一层、以什么门槛出现，留空。
+    </p>
+
+    <p class="rv">
+      二、“原初物质”只是一个时间坐标，指分化之前那段物质。它自己有前因，不是绝对起点。用这个词是为了标记“这里还没有内外之分”，不是为了立一个最古老的本原。
+    </p>
+
+    <p class="rv">
+      三、这个框架是排除性的。它排除“意识是第二实体”，排除“意识存在第一因”。它不肯定意识具体是什么。留空的地方交给经验科学，我不越界。
+    </p>
+
+    <p class="end rv">一元二分论</p>
+  </article>
+</section>
+
+
+<script>
+// ===== 环上刻符：外环顺时针、内环逆时针，配合左右箭头形成闭环 =====
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+
+  function chevrons(target, r, angles, dir, arm, dur) {
+    if (!target) return;
+    angles.forEach(function (a, i) {
+      var t = a * Math.PI / 180;
+      var px = 500 + r * Math.sin(t);
+      var py = 500 - r * Math.cos(t);
+      var tx = Math.cos(t) * dir, ty = Math.sin(t) * dir;   // 切向
+      var nx = -Math.sin(t), ny = Math.cos(t);              // 法向
+      var p = function (u, v) {
+        return (px + tx * u + nx * v).toFixed(1) + " " + (py + ty * u + ny * v).toFixed(1);
+      };
+      var path = document.createElementNS(NS, "path");
+      path.setAttribute("d", "M " + p(-arm, -arm) + " L " + p(arm * 0.7, 0) + " L " + p(-arm, arm));
+      target.appendChild(path);
+    });
+  }
+
+  var outerAngles = [], innerAngles = [];
+  for (var i = 0; i < 8; i++) outerAngles.push(22.5 + i * 45);
+  for (var j = 0; j < 4; j++) innerAngles.push(45 + j * 90);
+
+  chevrons(document.querySelector(".chev-o"), 401.5, outerAngles, 1, 6, 4.4);
+  chevrons(document.querySelector(".chev-i"), 173, innerAngles, -1, 5.5, 3.2);
+
+  // ===== 中心：悬停时云雾从内环析出，凝聚成「意识」二字 =====
+  (function () {
+    var cv = document.getElementById("mist");
+    var mind = document.getElementById("mind");
+    var hit = document.getElementById("mindHit");
+    if (!cv || !mind || !hit) return;
+
+    var ctx = cv.getContext("2d");
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var scale = 1;
+
+    function fit() {
+      var r = cv.getBoundingClientRect();
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(r.width * dpr);
+      cv.height = Math.round(r.height * dpr);
+      scale = cv.width / 1000;
+    }
+    fit();
+    window.addEventListener("resize", fit);
+
+    // 柔光点精灵
+    function sprite(rgb) {
+      var s = 64, c = document.createElement("canvas");
+      c.width = c.height = s;
+      var g = c.getContext("2d");
+      var gd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      gd.addColorStop(0, "rgba(" + rgb + ",1)");
+      gd.addColorStop(0.5, "rgba(" + rgb + ",0.45)");
+      gd.addColorStop(0.85, "rgba(" + rgb + ",0.06)");
+      gd.addColorStop(1, "rgba(" + rgb + ",0)");
+      g.fillStyle = gd;
+      g.fillRect(0, 0, s, s);
+      return c;
+    }
+    var spWarm = sprite("255,209,150");
+    var spPale = sprite("255,242,222");
+
+    // 字形采样：把「意识」二字化成点云靶位
+    function glyphPoints() {
+      var S = 560, H = 280;
+      var c = document.createElement("canvas");
+      c.width = S; c.height = H;
+      var g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.font = '500 190px "Noto Serif SC","Songti SC",serif';
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("意识", S / 2, H / 2);
+      var d = g.getImageData(0, 0, S, H).data, pts = [];
+      var k = 230 / 380;
+      for (var y = 0; y < H; y += 3) {
+        for (var x = 0; x < S; x += 3) {
+          if (d[(y * S + x) * 4 + 3] > 110) {
+            pts.push([(x - S / 2) * k, (y - H / 2) * k]);
+          }
+        }
+      }
+      return pts;
+    }
+
+    var parts = [], active = false, running = false, last = 0;
+
+    function build() {
+      var pts = glyphPoints();
+      if (!pts.length) pts = [[0, 0]];
+      for (var s = pts.length - 1; s > 0; s--) {
+        var j = (Math.random() * (s + 1)) | 0, tmp = pts[s];
+        pts[s] = pts[j]; pts[j] = tmp;
+      }
+      for (var i = 0; i < 1800; i++) {
+        var tp = pts[i % pts.length];
+        parts.push({
+          a0: Math.random() * Math.PI * 2,
+          r0: 152 + Math.random() * 42,
+          tx: tp[0] + (Math.random() - .5) * .7,
+          ty: tp[1] + (Math.random() - .5) * .7,
+          sz: 2.3 + Math.random() * 1.3,
+          sp: .65 + Math.random() * .8,
+          ph: Math.random() * Math.PI * 2,
+          pale: i % 3 === 0,
+          t: 0
+        });
+      }
+    }
+
+    function ease(t) { return t * t * (3 - 2 * t); }
+
+    function frame(now) {
+      var dt = last ? Math.min(48, now - last) : 16;
+      last = now;
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.clearRect(0, 0, 1000, 1000);
+      ctx.globalCompositeOperation = "lighter";
+      var alive = false;
+
+      for (var i = 0; i < parts.length; i++) {
+        var o = parts[i];
+        var step = (active ? 1 / 1250 : 1 / 1500) * o.sp * dt;
+        o.t += active ? step : -step;
+        if (o.t <= 0) {
+          o.t = 0;
+          o.a0 = Math.random() * Math.PI * 2;
+          o.r0 = 152 + Math.random() * 42;
+        }
+        if (o.t >= 1) o.t = 1;
+        if (o.t > 0.002) alive = true;
+        if (o.t <= 0) continue;
+
+        var e = ease(o.t);
+        var a = o.a0 + (1 - e) * 0.55;
+        var rx = 500 + Math.cos(a) * o.r0;
+        var ry = 500 + Math.sin(a) * o.r0;
+        var x = rx + (500 + o.tx - rx) * e;
+        var y = ry + (500 + o.ty - ry) * e;
+        var wob = (1 - e) * 6;
+        x += Math.sin(now * 0.0012 + o.ph) * wob * 0.5;
+        y += Math.cos(now * 0.0015 + o.ph) * wob * 0.5;
+
+        var s = o.sz * (1.9 - 0.95 * e);
+        ctx.globalAlpha = Math.min(0.9, e * (0.32 + 0.1 * Math.sin(now * 0.0016 + o.ph)));
+        ctx.drawImage(o.pale ? spPale : spWarm, x - s / 2, y - s / 2, s, s);
+      }
+
+      if (active || alive) {
+        requestAnimationFrame(frame);
+      } else {
+        running = false;
+        last = 0;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, cv.width, cv.height);
+      }
+    }
+
+    function kick() {
+      if (!running && !reduce) { running = true; requestAnimationFrame(frame); }
+    }
+
+    function on() { active = true; mind.classList.add("active"); kick(); }
+    function off() { active = false; mind.classList.remove("active"); kick(); }
+
+    if (!reduce) build();
+
+    hit.addEventListener("pointerenter", on);
+    hit.addEventListener("pointerleave", off);
+    if (window.matchMedia("(hover: none)").matches) {
+      hit.addEventListener("click", function () { if (active) { off(); } else { on(); } });
+    }
+  })();
+  // ===== 下滑提示与文案浮现 =====
+  var hint = document.getElementById("hint");
+  var copy = document.getElementById("copy");
+
+  function onScroll() {
+    if (hint) hint.classList.toggle("gone", window.scrollY > 40);
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  if ("IntersectionObserver" in window && copy) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    Array.prototype.forEach.call(copy.querySelectorAll(".rv"), function (el) { io.observe(el); });
+  } else if (copy) {
+    copy.classList.add("in");
+  }
+})();
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
