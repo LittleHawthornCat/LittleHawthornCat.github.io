@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Next-Token Generation — Interactive Demo</title>
+<style>
+  :root{
+    --bg:#0e1117;
+    --panel:#161b25;
+    --panel-2:#1c2230;
+    --line:#2a3242;
+    --text:#e6ebf5;
+    --muted:#8b97ad;
+    --accent:#6ea8fe;
+    --accent-2:#a78bfa;
+    --good:#4ade80;
+    --warn:#fbbf24;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1100px 520px at 12% -10%, #1b2740 0%, transparent 60%),
+      radial-gradient(900px 500px at 95% 0%, #241b3a 0%, transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1200px;margin:0 auto;padding:30px 18px 70px}
+  h1{font-size:27px;margin:0 0 8px;letter-spacing:-.02em}
+  .hero p{margin:0;color:var(--muted);max-width:76ch}
+  .hero code{font-family:var(--mono);font-size:.9em;background:#1b2231;border:1px solid var(--line);padding:1px 5px;border-radius:5px;color:#bcd6ff}
+
+  .grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-top:22px;align-items:start}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} }
+  .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+  .card{
+    background:linear-gradient(180deg,var(--panel),#141922);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:14px 16px 16px;
+    min-width:0;
+  }
+  .card-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:11px}
+  .card-head h2{
+    font-size:12px;text-transform:uppercase;letter-spacing:.1em;
+    color:var(--muted);margin:0;font-weight:700
+  }
+  .badge{
+    font-size:10px;letter-spacing:.06em;text-transform:uppercase;
+    padding:2px 8px;border-radius:999px;border:1px solid var(--line);
+    color:var(--muted);white-space:nowrap
+  }
+  .badge.sim{color:var(--warn);border-color:#4a3a12;background:#2a2210}
+  .badge.note{color:#c4b5fd;border-color:#3f3468;background:#231d3a;text-transform:none;letter-spacing:0;font-size:11px}
+
+  /* ---------- example picker ---------- */
+  .ex-buttons{display:flex;gap:10px;flex-wrap:wrap}
+  .ex-btn{
+    flex:1 1 200px;text-align:left;cursor:pointer;
+    background:#1a2030;color:var(--text);
+    border:1px solid var(--line);border-radius:11px;
+    padding:10px 12px;font:inherit;font-size:13px;line-height:1.35;
+    transition:border-color .15s, background .15s, transform .1s;
+  }
+  .ex-btn:hover{background:#1f2738}
+  .ex-btn:active{transform:translateY(1px)}
+  .ex-btn strong{display:block;font-size:13.5px;margin-bottom:2px}
+  .ex-btn span{color:var(--muted);font-size:12px}
+  .ex-btn.active{border-color:#4d7fd6;background:#1c2a44;box-shadow:0 0 0 1px #2f4f86 inset}
+  .ex-btn.active span{color:#a8bcdd}
+  .blurb{margin:11px 0 0;color:var(--muted);font-size:13px}
+
+  /* ---------- context window ---------- */
+  .context{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:40px}
+  .chip{
+    font-family:var(--mono);font-size:13px;
+    padding:4px 9px;border-radius:8px;
+    background:#232b3a;border:1px solid #2f3a4d;color:#c8d3e6;
+    animation:pop .18s ease-out;
+  }
+  @keyframes pop{from{transform:scale(.86);opacity:0}to{transform:scale(1);opacity:1}}
+  .chip.prompt{background:#1a2030;color:#93a2ba;border-color:#28303f}
+  .chip.gen{background:#1e2f4d;border-color:#3a5c96;color:#c3dbff}
+  .chip.cursor{background:transparent;border:1px dashed #3a465c;color:#5f6c82}
+  .hint{margin:10px 0 0;font-size:12px;color:#697791}
+  .hint b{color:#9fb0c8;font-weight:600}
+
+  /* ---------- distribution ---------- */
+  .dist{display:flex;flex-direction:column;gap:7px}
+  .row{
+    display:grid;grid-template-columns:112px 1fr 92px;gap:10px;align-items:center;
+    padding:6px 8px;border-radius:9px;border:1px solid transparent;
+    transition:background .15s,border-color .15s;
+  }
+  .row.chosen{background:#1d2b45;border-color:#3f68ab;box-shadow:0 0 0 3px rgba(110,168,254,.08)}
+  .tok{
+    font-family:var(--mono);font-size:13px;color:#dbe4f3;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .row.chosen .tok{color:#bcd6ff;font-weight:700}
+  .bar{height:10px;background:#1a2130;border-radius:99px;overflow:hidden;min-width:0}
+  .bar i{display:block;height:100%;border-radius:99px;
+    background:linear-gradient(90deg,#3b82f6,#a78bfa);
+    transition:width .3s cubic-bezier(.3,.8,.4,1)}
+  .row.chosen .bar i{background:linear-gradient(90deg,#4ade80,#6ea8fe)}
+  .pct{display:flex;flex-direction:column;align-items:flex-end;line-height:1.25;font-family:var(--mono);font-size:12px}
+  .pct b{color:#dbe4f3;font-weight:600}
+  .pct .raw{color:#5d6b82;font-size:10px}
+
+  /* ---------- controls ---------- */
+  .ctrl{display:flex;flex-direction:column;gap:14px}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+  .field .val{font-family:var(--mono);color:var(--accent);font-size:12px}
+  .field .rowlabel{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  input[type=range]{width:100%;accent-color:#6ea8fe;cursor:pointer}
+  select{
+    background:#1a2030;color:var(--text);border:1px solid var(--line);
+    border-radius:9px;padding:7px 9px;font:inherit;font-size:13px;cursor:pointer;
+  }
+  .seg{display:flex;gap:6px;background:#151b26;border:1px solid var(--line);border-radius:10px;padding:4px}
+  .seg label{
+    flex:1;text-align:center;font-size:12.5px;padding:6px 4px;border-radius:7px;
+    cursor:pointer;color:var(--muted);transition:background .15s,color .15s;user-select:none;
+  }
+  .seg input{display:none}
+  .seg input:checked + span{color:#fff}
+  .seg label:has(input:checked){background:#2a3f66;color:#fff}
+  .buttons{display:flex;gap:8px;flex-wrap:wrap}
+  button.act{
+    flex:1 1 auto;cursor:pointer;font:inherit;font-size:13.5px;font-weight:600;
+    padding:9px 14px;border-radius:10px;border:1px solid var(--line);
+    background:#1f2738;color:var(--text);transition:background .15s,transform .1s,border-color .15s;
+  }
+  button.act:hover:not(:disabled){background:#273149}
+  button.act:active:not(:disabled){transform:translateY(1px)}
+  button.act:disabled{opacity:.38;cursor:not-allowed}
+  button.act.primary{background:linear-gradient(180deg,#3b6fd4,#2f5cb4);border-color:#4d7fd6;color:#fff}
+  button.act.primary:hover:not(:disabled){background:linear-gradient(180deg,#4680e6,#3767c4)}
+  .status{
+    margin-top:12px;font-size:12.5px;color:var(--muted);
+    border-top:1px solid var(--line);padding-top:10px;min-height:20px
+  }
+
+  /* ---------- log ---------- */
+  .log{display:flex;flex-direction:column;gap:6px;max-height:330px;overflow-y:auto;padding-right:2px}
+  .log-item{
+    display:flex;gap:9px;align-items:baseline;flex-wrap:wrap;
+    font-size:12.5px;padding:7px 9px;border-radius:9px;
+    background:#151b26;border:1px solid #212a3a;
+    animation:pop .16s ease-out;
+  }
+  .log-item .idx{font-family:var(--mono);font-size:10.5px;color:#5d6b82;min-width:16px}
+  .log-item .ltok{font-family:var(--mono);color:#bcd6ff;font-weight:700}
+  .log-item .lp{font-family:var(--mono);color:var(--muted);font-size:11.5px}
+  .log-item .lnote{
+    font-size:10.5px;color:#c4b5fd;background:#231d3a;border:1px solid #3f3468;
+    padding:1px 7px;border-radius:999px;margin-left:auto
+  }
+  .muted{color:#697791;font-size:13px;margin:6px 0}
+
+  /* ---------- notes ---------- */
+  .notes{margin-top:22px}
+  .notes .two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  @media (max-width:760px){ .notes .two{grid-template-columns:1fr} }
+  .notes h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:0 0 8px;color:var(--muted)}
+  .notes ul{margin:0;padding-left:18px;color:#b7c2d4;font-size:13.5px}
+  .notes li{margin-bottom:6px}
+  .notes li b{color:#e6ebf5}
+  .notes .real h3{color:#4ade80}
+  .notes .fake h3{color:var(--warn)}
+  code.mono{font-family:var(--mono);font-size:.9em;background:#1b2231;border:1px solid var(--line);padding:1px 5px;border-radius:5px;color:#bcd6ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <h1>Next-Token Generation</h1>
+    <p>
+      A language model writes by repeatedly predicting <em>one token</em>, appending it, and predicting again —
+      each new prediction is conditioned on everything before it. This page simulates that loop with a tiny,
+      hand-authored probability table so you can watch it happen. Every number the "model" produces is
+      <code>simulated</code> and clearly labelled as such.
+    </p>
+  </header>
+
+  <div class="grid">
+    <!-- ================= LEFT COLUMN ================= -->
+    <div class="col">
+
+      <section class="card">
+        <div class="card-head"><h2>1 · Choose a prompt</h2></div>
+        <div class="ex-buttons" id="exButtons">
+          <button class="ex-btn" data-ex="cat">
+            <strong>Example 1 — Confident</strong>
+            <span>"The cat sat on the …" · one token dominates</span>
+          </button>
+          <button class="ex-btn" data-ex="amb">
+            <strong>Example 2 — Ambiguous</strong>
+            <span>"…because it was too …" · two readings mixed</span>
+          </button>
+        </div>
+        <p class="blurb" id="blurb"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>2 · Context window</h2>
+          <span class="badge">running prefix</span>
+        </div>
+        <div class="context" id="context"></div>
+        <p class="hint">
+          Grey chips = the original prompt (fixed). Blue chips = tokens the "model" generated.
+          A dashed <b>?</b> marks the slot being predicted. The model can never edit earlier tokens.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>3 · Next-token distribution</h2>
+          <span class="badge sim">simulated values</span>
+          <span id="distMeta"></span>
+        </div>
+        <div class="dist" id="dist"></div>
+        <p class="hint" id="distHint"></p>
+      </section>
+
+    </div>
+
+    <!-- ================= RIGHT COLUMN ================= -->
+    <div class="col">
+
+      <section class="card">
+        <div class="card-head"><h2>Controls</h2></div>
+        <div class="ctrl">
+
+          <div class="field">
+            <div class="rowlabel">
+              <label for="temp">Temperature</label>
+              <span class="val" id="tempVal">1.00</span>
+            </div>
+            <input type="range" id="temp" min="0.10" max="2.00" step="0.05" value="1.00" />
+            <p class="hint" style="margin:0">
+              Low = confident / repetitive. High = flat / chaotic. <b>This maths is real</b> —
+              re-scaling <code class="mono">p<sup>1/T</sup></code> and re-normalising is exactly what a decoder does.
+            </p>
+          </div>
+
+          <div class="field">
+            <div class="rowlabel">
+              <label for="topk">Top-k filter</label>
+              <span class="val" id="topkVal">All</span>
+            </div>
+            <select id="topk">
+              <option value="0" selected>All candidates</option>
+              <option value="3">Top 3 only</option>
+              <option value="2">Top 2 only</option>
+              <option value="1">Top 1 (forced)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Decoding strategy</label>
+            <div class="seg">
+              <label><input type="radio" name="mode" value="sample" checked /><span>Sample</span></label>
+              <label><input type="radio" name="mode" value="greedy" /><span>Greedy (argmax)</span></label>
+            </div>
+          </div>
+
+          <div class="buttons">
+            <button class="act primary" id="stepBtn">▶ Step 1 token</button>
+            <button class="act" id="autoBtn">▶ Auto-run</button>
+            <button class="act" id="resetBtn">↺ Reset</button>
+          </div>
+
+          <div class="status" id="status">Ready.</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Generation log</h2>
+          <span class="badge sim">simulated p</span>
+        </div>
+        <div class="log" id="log"></div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- ================= NOTES ================= -->
+  <section class="card notes">
+    <div class="card-head"><h2>What is real here, and what is simplified</h2></div>
+    <div class="two">
+      <div class="real">
+        <h3>✔ Faithful to a real decoder</h3>
+        <ul>
+          <li><b>Autoregressive loop.</b> One token at a time, appended, never revised.</li>
+          <li><b>Temperature.</b> <code class="mono">softmax(logits / T)</code> is mathematically identical to
+              re-scaling probabilities by <code class="mono">p<sup>1/T</sup></code> and re-normalising — which is
+              exactly what the slider does.</li>
+          <li><b>Top-k.</b> Keep the k highest-probability candidates, discard the rest, re-normalise.</li>
+          <li><b>Weighted sampling.</b> Draw from the resulting distribution, so a 62% token really is picked
+              roughly 62% of the time.</li>
+          <li><b>Greedy decoding.</b> Always take the argmax — deterministic, and it exposes the failure mode.</li>
+        </ul>
+      </div>
+      <div class="fake">
+        <h3>⚠ Simplified / faked</h3>
+        <ul>
+          <li><b>There is no neural network.</b> No weights, no attention, no training. "The model" is a
+              lookup table of numbers I typed by hand.</li>
+          <li><b>The probabilities are invented.</b> A real model computes them with a softmax over learned
+              logits. Here they are authored constants — every one is labelled <em>simulated</em>.</li>
+          <li><b>Tiny vocabulary.</b> 4–6 whole words per step instead of ~50k–200k sub-word tokens.</li>
+          <li><b>No tokenizer.</b> "mat" and "." are each one token; real models split words into pieces.</li>
+          <li><b>Fixed step table.</b> Each step's distribution is pre-written for that point in the sequence.
+              A real model recomputes a distribution over the <em>entire</em> vocabulary from the
+              <em>entire</em> prefix at every single step.</li>
+          <li><b>Branching is hand-drawn.</b> In Example 2 the two "readings" are authored paths. A real model
+              has no idea which reading it chose — it just samples from one flat distribution and commits.</li>
+          <li><b>The sequence ends because I ran out of steps</b>, not because the model emitted an
+              end-of-sequence token. There is no repetition penalty, no beam search, no stop strings.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* =========================================================
+     SIMULATED MODEL DATA
+     Every probability below is hand-authored for teaching.
+     They are NOT the output of a trained network.
+     ========================================================= */
+  const EXAMPLES = {
+    cat: {
+      label: "Example 1 · Confident",
+      blurb:
+        "A tightly constrained context. One candidate holds most of the probability mass, so greedy and " +
+        "sampled decoding almost always agree. This is the easy case — and it is what makes the failure in " +
+        "Example 2 look so plausible by contrast.",
+      prompt: ["The", "cat", "sat", "on", "the"],
+      start: "c0",
+      steps: {
+        c0: {
+          dist: [["mat", 0.62], ["floor", 0.14], ["couch", 0.09],
+                 ["table", 0.06], ["windowsill", 0.05], ["rug", 0.04]],
+          nextTo: "c1"
+        },
+        c1: {
+          dist: [[".", 0.72], [",", 0.28]],
+          nextTo: "c2",
+          next: { ".": "END" }
+        },
+        c2: {
+          dist: [["purring", 0.30], ["watching", 0.26], ["sleeping", 0.24], ["waiting", 0.20]],
+          nextTo: "c3"
+        },
+        c3: {
+          dist: [[".", 0.74], ["softly", 0.26]],
+          nextTo: "END"
+        }
+      }
+    },
+
+    amb: {
+      label: "Example 2 · Ambiguous",
+      blurb:
+        "The classic Winograd-style trap. \u201cit\u201d could refer to the animal or to the street, and both " +
+        "readings are grammatical. The model has no representation of the referent — it just emits one flat " +
+        "distribution that mixes both meanings, then commits to whichever token it happened to draw. " +
+        "Set temperature high, or use greedy, and watch it lock into one reading.",
+      prompt: ["The", "animal", "didn't", "cross", "the", "street", "because", "it", "was", "too"],
+      start: "b0",
+      steps: {
+        b0: {
+          note: "ambiguous — two readings mixed",
+          dist: [["tired", 0.33], ["narrow", 0.27], ["wide", 0.19],
+                 ["exhausted", 0.13], ["young", 0.08]],
+          nextTo: "b2",
+          next: { tired: "b1", exhausted: "b1", young: "b1", narrow: "b2", wide: "b2" }
+        },
+        b1: {
+          note: "→ animal reading",
+          dist: [[".", 0.38], ["to", 0.36], ["and", 0.26]],
+          nextTo: "b3",
+          next: { ".": "END", to: "b3", and: "b4" }
+        },
+        b2: {
+          note: "→ street reading",
+          dist: [[".", 0.44], ["for", 0.34], ["to", 0.22]],
+          nextTo: "b3",
+          next: { ".": "END", for: "b5", to: "b3" }
+        },
+        b3: {
+          dist: [["walk", 0.45], ["move", 0.25], ["cross", 0.18], ["get", 0.12]],
+          nextTo: "b6"
+        },
+        b4: {
+          note: "animal reading continues",
+          dist: [["cold", 0.30], ["hungry", 0.28], ["scared", 0.24], ["weak", 0.18]],
+          nextTo: "b6"
+        },
+        b5: {
+          note: "street reading continues",
+          dist: [["the", 0.60], ["cars", 0.28], ["traffic", 0.12]],
+          nextTo: "b7",
+          next: { cars: "b6", traffic: "b6" }
+        },
+        b7: {
+          note: "street reading continues",
+          dist: [["cars", 0.48], ["traffic", 0.34], ["road", 0.18]],
+          nextTo: "b6"
+        },
+        b6: {
+          dist: [[".", 0.52], ["to", 0.28], ["pass", 0.20]],
+          nextTo: "END"
+        }
+      }
+    }
+  };
+
+  /* =========================================================
+     STATE
+     ========================================================= */
+  const state = {
+    key: "cat",
+    tokens: [],
+    stepId: null,
+    log: [],
+    ended: false,
+    busy: false,
+    highlight: null
+  };
+  let autoRunning = false;
+
+  /* =========================================================
+     HELPERS
+     ========================================================= */
+  const el = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function currentStep() {
+    if (state.stepId === "END") return null;
+    const ex = EXAMPLES[state.key];
+    return (ex.steps && ex.steps[state.stepId]) || null;
+  }
+
+  /* ---------------------------------------------------------
+     Temperature + top-k.
+     NOTE: applying p^(1/T) and renormalising is mathematically
+     identical to softmax(logits / T). This part is faithful.
+     --------------------------------------------------------- */
+  function prepare(dist) {
+    const T = Math.max(0.05, parseFloat(el("temp").value) || 1);
+    const k = parseInt(el("topk").value, 10) || 0;
+
+    let d = dist.map(([t, p]) => [t, Math.pow(p, 1 / T)]);
+    let sum = d.reduce((a, [, p]) => a + p, 0);
+    d = d.map(([t, p]) => [t, p / sum]);
+
+    if (k > 0 && k < d.length) {
+      d = d.slice().sort((a, b) => b[1] - a[1]).slice(0, k);
+      sum = d.reduce((a, [, p]) => a + p, 0);
+      d = d.map(([t, p]) => [t, p / sum]);
+    }
+    return d.sort((a, b) => b[1] - a[1]);
+  }
+
+  function argmax(dist) {
+    return dist.reduce((best, cur) => (cur[1] > best[1] ? cur : best))[0];
+  }
+
+  function weightedSample(dist) {
+    let r = Math.random();
+    for (const [tok, p] of dist) {
+      r -= p;
+      if (r <= 0) return tok;
+    }
+    return dist[dist.length - 1][0];
+  }
+
+  /* =========================================================
+     RENDERING
+     ========================================================= */
+  function renderExamples() {
+    document.querySelectorAll(".ex-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.ex === state.key);
+    });
+    el("blurb").textContent = EXAMPLES[state.key].blurb;
+  }
+
+  function renderContext() {
+    const ex = EXAMPLES[state.key];
+    const nPrompt = ex.prompt.length;
+    let html = state.tokens.map((t, i) =>
+      `<span class="chip ${i < nPrompt ? "prompt" : "gen"}">${escapeHtml(t)}</span>`
+    ).join("");
+    if (!state.ended) html += `<span class="chip cursor">?</span>`;
+    el("context").innerHTML = html;
+  }
+
+  function renderDist() {
+    const box = el("dist");
+    const hint = el("distHint");
+    const meta = el("distMeta");
+    const step = currentStep();
+
+    if (!step) {
+      meta.innerHTML = "";
+      box.innerHTML = `<p class="muted">Generation finished — press <b>Reset</b> or choose another example.</p>`;
+      hint.innerHTML = "";
+      return;
+    }
+
+    const adj = prepare(step.dist);
+    const rawMap = new Map(step.dist);
+
+    meta.innerHTML = step.note
+      ? `<span class="badge note">${escapeHtml(step.note)}</span>` : "";
+
+    box.innerHTML = adj.map(([t, p]) => {
+      const raw = rawMap.get(t);
+      const showRaw = Math.abs(raw - p) > 0.005;
+      return `<div class="row ${t === state.highlight ? "chosen" : ""}">
+        <span class="tok">${escapeHtml(t)}</span>
+        <span class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></span>
+        <span class="pct"><b>${(p * 100).toFixed(1)}%</b>${
+          showRaw ? `<span class="raw">raw ${(raw * 100).toFixed(0)}%</span>` : ""
+        }</span>
+      </div>`;
+    }).join("");
+
+    const removed = step.dist.length - adj.length;
+    hint.innerHTML =
+      `Showing <b>${adj.length}</b> of <b>${step.dist.length}</b> candidate tokens` +
+      (removed > 0 ? ` (top-k removed ${removed})` : "") +
+      `. Probabilities are <b>simulated</b> — hand-authored constants, re-weighted by your temperature / top-k settings.`;
+  }
+
+  function renderLog() {
+    const box = el("log");
+    if (!state.log.length) {
+      box.innerHTML = `<p class="muted">No tokens generated yet.</p>`;
+      return;
+    }
+    box.innerHTML = state.log.map((e, i) => `
+      <div class="log-item">
+        <span class="idx">${i + 1}</span>
+        <span class="ltok">${escapeHtml(e.token)}</span>
+        <span class="lp">simulated p = ${(e.pAdj * 100).toFixed(1)}%</span>
+        ${e.note ? `<span class="lnote">${escapeHtml(e.note)}</span>` : ""}
+      </div>`).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderAll() {
+    renderExamples();
+    renderContext();
+    renderDist();
+    renderLog();
+    updateButtons();
+  }
+
+  function updateButtons() {
+    el("stepBtn").disabled = state.busy || state.ended || autoRunning;
+    el("autoBtn").disabled = state.ended;
+    el("autoBtn").textContent = autoRunning ? "⏸ Pause" : "▶ Auto-run";
+  }
+
+  function setStatus(msg) {
+    el("status").textContent = msg;
+  }
+
+  /* =========================================================
+     GENERATION LOOP
+     ========================================================= */
+  async function doStep() {
+    if (state.busy || state.ended) return;
+    const step = currentStep();
+    if (!step) { state.ended = true; renderAll(); return; }
+
+    state.busy = true;
+    updateButtons();
+
+    const dist = prepare(step.dist);
+    const mode = document.querySelector('input[name="mode"]:checked').value;
+    const token = mode === "greedy" ? argmax(dist) : weightedSample(dist);
+
+    const pAdj = dist.find((d) => d[0] === token)[1];
+    const pRawEntry = step.dist.find((d) => d[0] === token);
+    const pRaw = pRawEntry ? pRawEntry[1] : pAdj;
+
+    // brief highlight so the user sees WHICH candidate was drawn
+    state.highlight = token;
+    renderDist();
+    await sleep(430);
+
+    // commit the token — it can never be changed
+    state.tokens.push(token);
+    state.log.push({ token, pAdj, pRaw, note: step.note || "" });
+
+    // advance to the next authored step
+    let nextId = step.nextTo || "END";
+    if (step.next && Object.prototype.hasOwnProperty.call(step.next, token)) {
+      nextId = step.next[token];
+    }
+    state.stepId = nextId;
+    state.highlight = null;
+    if (nextId === "END" || !EXAMPLES[state.key].steps[nextId]) {
+      state.ended = true;
+      state.stepId = "END";
+    }
+
+    state.busy = false;
+    renderAll();
+
+    if (state.ended) {
+      setStatus("⏹ End of the authored sequence — press Reset to run it again. " +
+                "(A real model would stop on an EOS token.)");
+    } else {
+      setStatus(`Emitted "${token}" (simulated p = ${(pAdj * 100).toFixed(1)}%). ` +
+                `That token is now part of the context.`);
+    }
+  }
+
+  async function autoLoop() {
+    if (autoRunning) return;
+    autoRunning = true;
+    updateButtons();
+    setStatus("Auto-running…");
+    while (autoRunning && !state.ended) {
+      await doStep();
+      if (!autoRunning || state.ended) break;
+      await sleep(620);
+    }
+    autoRunning = false;
+    updateButtons();
+  }
+
+  function stopAuto() { autoRunning = false; }
+
+  function loadExample(key) {
+    stopAuto();
+    const ex = EXAMPLES[key];
+    state.key = key;
+    state.tokens = ex.prompt.slice();
+    state.stepId = ex.start;
+    state.log = [];
+    state.ended = false;
+    state.busy = false;
+    state.highlight = null;
+    renderAll();
+    setStatus("Ready — press “Step 1 token” to generate the next token.");
+  }
+
+  /* =========================================================
+     WIRING
+     ========================================================= */
+  document.querySelectorAll(".ex-btn").forEach((btn) => {
+    btn.addEventListener("click", () => loadExample(btn.dataset.ex));
+  });
+
+  el("stepBtn").addEventListener("click", () => { stopAuto(); doStep(); });
+  el("autoBtn").addEventListener("click", () => {
+    if (autoRunning) { stopAuto(); updateButtons(); setStatus("Paused."); }
+    else { autoLoop(); }
+  });
+  el("resetBtn").addEventListener("click", () => loadExample(state.key));
+
+  el("temp").addEventListener("input", () => {
+    el("tempVal").textContent = parseFloat(el("temp").value).toFixed(2);
+    renderDist();
+  });
+  el("topk").addEventListener("change", () => {
+    const k = parseInt(el("topk").value, 10);
+    el("topkVal").textContent = k === 0 ? "All" : "Top " + k;
+    renderDist();
+  });
+  document.querySelectorAll('input[name="mode"]').forEach((r) => {
+    r.addEventListener("change", () => renderDist());
+  });
+
+  /* boot */
+  el("tempVal").textContent = parseFloat(el("temp").value).toFixed(2);
+  el("topkVal").textContent = "All";
+  loadExample("cat");
+})();
+</script>
+</body>
+</html>

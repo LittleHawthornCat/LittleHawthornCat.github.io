@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>从基础大模型到 AI 应用</title>
+<style>
+  :root{
+    --bg:#f2f5f9;
+    --card:#ffffff;
+    --ink:#1b2733;
+    --muted:#5b6b7c;
+    --accent:#1d5fd8;
+    --accent-soft:#e8f0ff;
+    --border:#dce4ee;
+    --warn:#fff4e5;
+    --warn-border:#f0b46b;
+  }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%; }
+  body{
+    margin:0;
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    font-size:18px;
+    line-height:1.85;
+    color:var(--ink);
+    background:var(--bg);
+  }
+
+  /* ---------- 顶部导航 ---------- */
+  .topbar{
+    position:sticky;
+    top:0;
+    z-index:50;
+    background:rgba(255,255,255,.95);
+    -webkit-backdrop-filter:blur(8px);
+    backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--border);
+  }
+  .nav-inner{
+    max-width:880px;
+    margin:0 auto;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:10px 14px;
+  }
+  .nav-btn{
+    font:inherit;
+    font-size:16px;
+    font-weight:600;
+    color:#fff;
+    background:var(--accent);
+    border:1px solid var(--accent);
+    border-radius:999px;
+    padding:9px 18px;
+    min-height:44px;
+    cursor:pointer;
+    white-space:nowrap;
+    transition:filter .15s, opacity .15s;
+  }
+  .nav-btn:hover:not(:disabled){ filter:brightness(1.08); }
+  .nav-btn:disabled{ opacity:.35; cursor:default; }
+  .nav-btn:focus-visible{ outline:3px solid #9dc0ff; outline-offset:2px; }
+  .page-indicator{
+    font-size:16px;
+    font-weight:700;
+    color:var(--muted);
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+  }
+
+  /* ---------- 页面容器 ---------- */
+  main{
+    max-width:880px;
+    margin:0 auto;
+    padding:20px 14px 72px;
+  }
+  .page{
+    display:none;
+    background:var(--card);
+    border-radius:18px;
+    padding:28px 26px 34px;
+    box-shadow:0 3px 14px rgba(20,40,80,.07);
+  }
+  .page.active{
+    display:block;
+    animation:fadeIn .25s ease;
+  }
+  @keyframes fadeIn{
+    from{ opacity:0; transform:translateY(6px); }
+    to{ opacity:1; transform:none; }
+  }
+
+  /* ---------- 文字 ---------- */
+  h1{ font-size:30px; line-height:1.35; margin:0 0 10px; }
+  h2{
+    font-size:24px;
+    line-height:1.4;
+    margin:0 0 12px;
+    padding-bottom:10px;
+    border-bottom:3px solid var(--accent-soft);
+  }
+  h3{ font-size:19px; margin:22px 0 6px; }
+  p{ margin:10px 0; }
+  ul,ol{ padding-left:1.3em; margin:10px 0; }
+  li{ margin:6px 0; }
+  .eyebrow{ color:var(--muted); font-size:15px; letter-spacing:.04em; margin:0 0 6px; }
+  .subtitle{ font-size:16px; color:var(--accent); font-weight:600; margin:0 0 18px; }
+  .lead{ font-size:19px; }
+  .hint{
+    font-size:16px;
+    color:var(--muted);
+    background:#f7faff;
+    border:1px dashed #b9d2ff;
+    border-radius:12px;
+    padding:12px 16px;
+    margin-top:22px;
+  }
+
+  /* ---------- 术语链接 ---------- */
+  a.term-link{
+    color:var(--accent);
+    font-weight:700;
+    text-decoration:none;
+    background:var(--accent-soft);
+    border-bottom:2px solid rgba(29,95,216,.45);
+    border-radius:3px;
+    padding:0 2px;
+    cursor:pointer;
+  }
+  a.term-link:hover{ background:#d6e4ff; }
+  a.term-link:focus-visible{ outline:3px solid #9dc0ff; outline-offset:2px; }
+
+  /* ---------- 卡片框 ---------- */
+  .callout{
+    background:#f7faff;
+    border:1px solid var(--border);
+    border-left:5px solid var(--accent);
+    border-radius:12px;
+    padding:14px 18px;
+    margin:16px 0;
+  }
+  .callout p:first-child{ margin-top:0; }
+  .callout p:last-child{ margin-bottom:0; }
+  .callout.analogy{ background:#f4fbf6; border-left-color:#3f9c62; }
+  .callout.warn{ background:var(--warn); border-left-color:var(--warn-border); }
+
+  /* ---------- 第 1 页路线图 ---------- */
+  .roadmap{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:10px;
+    margin:24px 0 8px;
+  }
+  .road-step{
+    background:var(--accent-soft);
+    border:1px solid #c8dbff;
+    border-radius:12px;
+    padding:10px 14px;
+    font-weight:700;
+    font-size:16px;
+    text-align:center;
+    line-height:1.5;
+    flex:1 1 auto;
+  }
+  .road-step span{ display:block; font-weight:400; font-size:13px; color:var(--muted); }
+  .roadmap .arrow{ color:var(--muted); font-weight:700; }
+
+  /* ---------- 流程 ---------- */
+  .flow{ list-style:none; padding:0; margin:18px 0; }
+  .flow li{
+    display:flex;
+    gap:12px;
+    align-items:flex-start;
+    background:#f7faff;
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:12px 16px;
+    margin:8px 0;
+  }
+  .step-num{
+    flex:0 0 auto;
+    width:28px;
+    height:28px;
+    border-radius:50%;
+    background:var(--accent);
+    color:#fff;
+    font-weight:700;
+    font-size:15px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    margin-top:4px;
+  }
+
+  /* ---------- 两栏 ---------- */
+  .two-col{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:14px;
+    margin:18px 0;
+  }
+  @media (max-width:600px){
+    .two-col{ grid-template-columns:1fr; }
+  }
+  .col{ border:1px solid var(--border); border-radius:14px; padding:14px 18px; }
+  .col h3{ margin:0 0 8px; font-size:18px; }
+  .col.model{ background:#f7faff; }
+  .col.harness{ background:#f4fbf6; }
+  .col ul{ margin:0; padding-left:1.1em; }
+
+  /* ---------- 表格 ---------- */
+  table{
+    width:100%;
+    border-collapse:collapse;
+    margin:16px 0;
+    font-size:17px;
+  }
+  th,td{
+    border:1px solid var(--border);
+    padding:10px 12px;
+    text-align:left;
+    vertical-align:top;
+  }
+  thead th{ background:var(--accent-soft); font-weight:700; }
+  tbody tr:nth-child(even){ background:#fafcff; }
+
+  /* ---------- 术语表 ---------- */
+  .term-entry{
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:12px 16px;
+    margin:10px 0;
+    scroll-margin-top:96px;
+    transition:background-color .3s, border-color .3s;
+  }
+  .term-entry .term-name{
+    font-weight:700;
+    font-size:18px;
+    margin:0 0 2px;
+    color:var(--accent);
+  }
+  .term-entry .term-def{ margin:0; font-size:17px; }
+  .term-entry.highlight{
+    background:#fff8dd;
+    border-color:#f0cf6b;
+  }
+
+  /* ---------- 结论条 ---------- */
+  .takeaway{
+    font-size:19px;
+    font-weight:700;
+    text-align:center;
+    background:var(--accent-soft);
+    border-radius:14px;
+    padding:16px;
+    margin-top:22px;
+  }
+
+  /* ---------- 返回按钮 ---------- */
+  .back-btn{
+    font:inherit;
+    font-size:16px;
+    font-weight:600;
+    color:var(--accent);
+    background:#fff;
+    border:2px solid var(--accent);
+    border-radius:999px;
+    padding:9px 20px;
+    min-height:44px;
+    cursor:pointer;
+    margin-top:14px;
+  }
+  .back-btn:hover{ background:var(--accent-soft); }
+  .back-btn:focus-visible{ outline:3px solid #9dc0ff; outline-offset:2px; }
+
+  /* ---------- 来源 ---------- */
+  .sources{ list-style:none; padding:0; margin:16px 0; }
+  .sources li{
+    border-left:4px solid var(--accent-soft);
+    padding:4px 0 4px 14px;
+    margin:14px 0;
+  }
+  .sources .src-title{ font-weight:700; }
+  .sources .src-meta{ font-size:15px; color:var(--muted); }
+  .sources a{ color:var(--accent); word-break:break-all; }
+
+  /* ---------- 小屏适配 ---------- */
+  @media (max-width:600px){
+    body{ font-size:17px; }
+    h1{ font-size:25px; }
+    h2{ font-size:21px; }
+    .page{ padding:22px 16px 28px; border-radius:14px; }
+    .nav-btn{ font-size:15px; padding:8px 14px; }
+    .page-indicator{ font-size:15px; }
+    .roadmap .arrow{ display:none; }
+    .road-step{ flex:1 1 42%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <nav class="nav-inner" aria-label="页面导航">
+    <button class="nav-btn" id="prevBtn" type="button" aria-label="上一页">← 上一页</button>
+    <span class="page-indicator" id="pageIndicator" aria-live="polite">1 / 10</span>
+    <button class="nav-btn" id="nextBtn" type="button" aria-label="下一页">下一页 →</button>
+  </nav>
+</header>
+
+<main id="main">
+
+  <!-- ================= 第 1 页 ================= -->
+  <section class="page active" id="page-1" aria-label="第 1 页：标题页">
+    <p class="eyebrow">给 13 岁同学的学习资源</p>
+    <h1>从基础大模型到 AI 应用</h1>
+    <p class="subtitle">pretraining → base LLM → post-training → harness → AI application</p>
+    <p class="lead">
+      本资源面向 13 岁、没有 AI 和编程背景的学生。
+      我们用简单语言和一个日常例子，解释 AI 应用是怎么工作的。
+    </p>
+
+    <div class="roadmap" aria-label="学习路线">
+      <div class="road-step">① 预训练<span>pretraining</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">② 基础大模型<span>base LLM</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">③ 后训练<span>post-training</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">④ 框架<span>harness</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">⑤ AI 应用<span>AI application</span></div>
+    </div>
+
+    <p class="hint">
+      提示：页面里的蓝色加粗词都可以点击。点一下，就会跳到第 9 页的术语表，看到它的解释。
+      看完解释后，用第 9 页的「返回原页」按钮回到原来的页面。
+    </p>
+  </section>
+
+  <!-- ================= 第 2 页：预训练 ================= -->
+  <section class="page" id="page-2" aria-label="第 2 页：预训练">
+    <h2>预训练（pretraining）</h2>
+
+    <p>
+      <a class="term-link" href="#term-pretraining">预训练（pretraining）</a>
+      是训练大模型的第一步，也是最费时、最费钱的一步。
+      一句话概括：让模型读海量文本，反复做「猜下一个词」的练习。
+    </p>
+
+    <h3>它是怎么做的？</h3>
+    <ol>
+      <li>把海量文本（网页、书籍、文章等）切成一个个 <a class="term-link" href="#term-token">token（词元）</a>。</li>
+      <li>每次遮住后面的内容，让模型猜下一个 token 是什么。</li>
+      <li>猜错了，就微调模型内部的 <a class="term-link" href="#term-parameters">参数（parameters）</a>。</li>
+      <li>这个「猜 → 对答案 → 微调」的过程，重复几亿到几十亿次。</li>
+    </ol>
+
+    <div class="callout">
+      <p><strong>关键：答案不用人来写。</strong></p>
+      <p>
+        文本本身的下一个词，就是标准答案。
+        所以预训练可以用几乎无限的文本来自我练习，不需要人工标注。
+      </p>
+    </div>
+
+    <h3>模型从中学会了什么？</h3>
+    <ul>
+      <li>词语怎么搭配、句子怎么组织（语法和语感）。</li>
+      <li>世界上常见的事实和常识。</li>
+      <li>不同的写作风格和表达方式。</li>
+      <li>一些简单的推理模式，比如「因为……所以……」「先……然后……」。</li>
+    </ul>
+
+    <h3>预训练不会做什么？</h3>
+    <ul>
+      <li>它不会教模型「回答问题」。预训练结束时，模型只会<a class="term-link" href="#term-predict-next-token">续写文字</a>。</li>
+      <li>它不会让模型自动知道今天发生的事。</li>
+      <li>它不会把原文原封不动地「背」进一个数据库。</li>
+      <li>它不会给模型装上「帮人办事」的习惯。</li>
+    </ul>
+
+    <div class="callout analogy">
+      <p>
+        <strong>类比：</strong>像一个学生把整个图书馆的书读完，
+        并且做了几亿道「完形填空」。
+        他懂了语言，也知道很多知识，但没人教过他「怎么帮别人办事」。
+      </p>
+    </div>
+
+    <p>
+      预训练完成后得到的东西，就是下一页要讲的
+      <a class="term-link" href="#term-base-llm">基础大模型（base LLM）</a>。
+    </p>
+  </section>
+
+  <!-- ================= 第 3 页：基础大模型 ================= -->
+  <section class="page" id="page-3" aria-label="第 3 页：基础大模型">
+    <h2>基础大模型（base LLM）</h2>
+
+    <p>
+      <a class="term-link" href="#term-base-llm">基础大模型（base LLM）</a>
+      就是<a class="term-link" href="#term-pretraining">预训练（pretraining）</a>
+      刚刚结束时的模型。它只学会了一件事：
+      <a class="term-link" href="#term-predict-next-token">预测下一个 token</a>。
+    </p>
+
+    <div class="callout">
+      <p><strong>什么叫「预测下一个 token」？</strong></p>
+      <p>
+        给它一段文字，比如「今天天气真」，它会算出下一个
+        <a class="term-link" href="#term-token">token（词元）</a>
+        最可能是什么。可能是「好」，也可能是「热」。
+        每猜一个，就把猜到的字接到后面，再猜下一个。
+        一个接一个，就写成了整段话。
+      </p>
+    </div>
+
+    <h3>它的能力</h3>
+    <ul>
+      <li>读过大量文本，学到了语言模式和很多知识。</li>
+      <li>能续写、能改写成不同风格、能补全句子。</li>
+      <li>给它几个例子，它就能照着例子的格式往下写。</li>
+    </ul>
+
+    <h3>它的局限</h3>
+    <ul>
+      <li>它不是天生的助手。它不知道「该帮你做什么」。</li>
+      <li>它不会主动查资料，不会用工具。</li>
+      <li>它不会记住你。你和它的每一次<a class="term-link" href="#term-context">对话</a>，它都是从零开始看。</li>
+      <li>它不一定知道自己不知道，所以可能编出听起来很合理的答案。</li>
+      <li>它只是在算下一个词的概率，不是在「理解」或「思考」。</li>
+    </ul>
+
+    <div class="callout analogy">
+      <p>
+        <strong>类比：</strong>像一个读遍图书馆、但没受过服务培训的人。
+        他知识很多，却不知道该怎么帮你办事。
+        你问他问题，他可能只是接着你的话往下说，而不是真的回答你。
+      </p>
+    </div>
+
+    <p>
+      要让模型「会回答问题、听指令」，下一步就是
+      <a class="term-link" href="#term-post-training">后训练（post-training）</a>。
+    </p>
+  </section>
+
+  <!-- ================= 第 4 页：后训练 ================= -->
+  <section class="page" id="page-4" aria-label="第 4 页：后训练">
+    <h2>后训练（post-training）</h2>
+
+    <p>
+      <a class="term-link" href="#term-post-training">后训练（post-training）</a>
+      是在预训练之后做的第二轮训练。
+      它的目标不是「加知识」，而是「改行为」：
+      让模型学会遵循指令、有帮助、更安全。
+    </p>
+
+    <h3>它主要用三种方法</h3>
+    <ol>
+      <li>
+        <strong>示例答案</strong>：给模型看大量「问题 + 好答案」的例子，让它模仿。
+      </li>
+      <li>
+        <a class="term-link" href="#term-instruction-tuning">指令微调（instruction tuning）</a>：
+        专门训练模型「照着指令做事」，比如「翻译成英文」「总结成三句话」。
+      </li>
+      <li>
+        <a class="term-link" href="#term-human-feedback">人类反馈（human feedback）</a>：
+        让人比较模型的几个回答、挑出更好的那个，
+        再用这些偏好继续训练模型，让它越来越合人心意。
+      </li>
+    </ol>
+
+    <h3>它改变了什么，没改变什么</h3>
+    <div class="two-col">
+      <div class="col model">
+        <h3>改变了</h3>
+        <ul>
+          <li>回答的方式</li>
+          <li>是否遵循指令</li>
+          <li>说话的语气和安全边界</li>
+        </ul>
+      </div>
+      <div class="col harness">
+        <h3>没改变</h3>
+        <ul>
+          <li>模型内部的知识总量</li>
+          <li>它不知道的新信息</li>
+          <li>它可能出错这件事本身</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>关键点</h3>
+    <ul>
+      <li>它改变的是模型的行为，不是事实数据库。</li>
+      <li>它不会自动给模型装上新知识。</li>
+      <li>模型仍然可能出现<a class="term-link" href="#term-hallucination">幻觉（hallucination）</a>，也就是一本正经地说错话。</li>
+      <li>模型仍然可能不知道新信息，比如昨天发生的事。</li>
+    </ul>
+
+    <div class="callout analogy">
+      <p>
+        <strong>类比：</strong>像给图书馆里那个人做服务培训。
+        他还是同一个人，知识没变，但现在更会回答问题、更守规矩。
+      </p>
+    </div>
+
+    <p>
+      到这里，模型已经「会说话、会听话」了。但它还是不会上网、不会记事。
+      接下来轮到 <a class="term-link" href="#term-harness">框架（harness）</a> 出场。
+    </p>
+  </section>
+
+  <!-- ================= 第 5 页：框架 ================= -->
+  <section class="page" id="page-5" aria-label="第 5 页：框架">
+    <h2>框架（harness）</h2>
+
+    <p>
+      <a class="term-link" href="#term-harness">框架（harness）</a>
+      是模型外面的软件。
+      模型本身不会上网、不会记事、不会用工具。
+      框架把这些能力加在模型外面，再配合模型一起完成一件事。
+    </p>
+
+    <div class="callout">
+      <p><strong>一句话：</strong>模型负责「说」，框架负责「做」。</p>
+    </div>
+
+    <h3>harness 给模型加什么？</h3>
+    <ul>
+      <li>
+        <strong>管理上下文和记忆</strong>：把该给模型看的信息整理好、放进去
+        （<a class="term-link" href="#term-context">上下文（context）</a>、
+        <a class="term-link" href="#term-memory">记忆（memory）</a>）。
+      </li>
+      <li>
+        <strong>检索资料</strong>：先去文档或网页里找出相关内容
+        （<a class="term-link" href="#term-retrieval">检索（retrieval）</a>、
+        <a class="term-link" href="#term-rag">RAG</a>）。
+      </li>
+      <li>
+        <strong>调用工具</strong>：比如查天气、算数学、发邮件
+        （<a class="term-link" href="#term-tool-calling">工具调用（tool calling）</a>）。
+      </li>
+      <li><strong>执行动作</strong>：真正去做一件事，比如把日程写进日历。</li>
+      <li><strong>检查结果</strong>：看返回的内容是否合理、是否完整。</li>
+      <li>
+        <strong>控制权限</strong>：规定哪些事能做、哪些不能做
+        （<a class="term-link" href="#term-permissions">权限（permissions）</a>）。
+      </li>
+      <li>
+        <strong>需要时让人介入</strong>：拿不准就先问人
+        （<a class="term-link" href="#term-human-in-the-loop">human-in-the-loop</a>）。
+      </li>
+    </ul>
+
+    <div class="callout analogy">
+      <p>
+        <strong>类比：</strong>像给助手配了手机、日历、天气 App 和一套权限规则。
+        助手本人没变，但他能做的事情变多了。
+      </p>
+    </div>
+
+    <div class="callout warn">
+      <p>
+        <strong>别搞混：</strong>harness 不是模型的一部分。
+        它是模型外面的软件，是人写出来的程序。
+        换一个 harness，同一个模型能做的事可能完全不同。
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= 第 6 页：日常例子 ================= -->
+  <section class="page" id="page-6" aria-label="第 6 页：日常例子">
+    <h2>一个日常例子：明天要带伞吗？</h2>
+
+    <p>我们跟着一次真实的问答，看看模型和 harness 各自做了什么。</p>
+
+    <ol class="flow">
+      <li><span class="step-num">1</span><span>用户问：明天要带伞吗？</span></li>
+      <li><span class="step-num">2</span><span>Harness 识别出：这个问题需要实时天气数据。</span></li>
+      <li>
+        <span class="step-num">3</span>
+        <span>
+          Harness 进行<a class="term-link" href="#term-tool-calling">工具调用（tool calling）</a>：
+          调用天气 <a class="term-link" href="#term-api">API</a>，拿到降雨概率：80%。
+        </span>
+      </li>
+      <li>
+        <span class="step-num">4</span>
+        <span>
+          Harness 把结果放进<a class="term-link" href="#term-context">上下文（context）</a>，
+          连同用户的问题一起交给模型。
+        </span>
+      </li>
+      <li><span class="step-num">5</span><span>模型读到上下文，生成回答：明天降雨概率 80%，建议带伞。</span></li>
+      <li><span class="step-num">6</span><span>Harness 检查这句话是否合理，再返回给用户。</span></li>
+    </ol>
+
+    <h3>谁做了什么？</h3>
+    <div class="two-col">
+      <div class="col model">
+        <h3>模型负责</h3>
+        <ul>
+          <li>理解问题</li>
+          <li>组织语言</li>
+          <li>生成回答</li>
+        </ul>
+      </div>
+      <div class="col harness">
+        <h3>Harness 负责</h3>
+        <ul>
+          <li>位置（你在哪个城市）</li>
+          <li>天气数据</li>
+          <li>工具调用</li>
+          <li>记忆</li>
+          <li>检查</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <p>
+        模型其实不知道明天天气怎么样。
+        它看到的，只是 Harness 放进上下文里的那几行字。
+        如果 Harness 忘了查天气，模型只能靠猜。
+      </p>
+    </div>
+  </section>
+
+  <!-- ================= 第 7 页：类比的局限 ================= -->
+  <section class="page" id="page-7" aria-label="第 7 页：类比的局限">
+    <h2>类比和它的局限</h2>
+
+    <p>前面用了几个类比，先复习一下：</p>
+    <ul>
+      <li>预训练 = 把图书馆的书全读一遍 + 做完形填空</li>
+      <li>基础大模型 = 读遍图书馆的人</li>
+      <li>后训练 = 服务培训</li>
+      <li>harness = 助手 + 手机 + App + 规则</li>
+    </ul>
+
+    <h3>类比在哪里不成立？</h3>
+    <ul>
+      <li>
+        模型没有<a class="term-link" href="#term-intention">意图（intention）</a>，
+        也没有<a class="term-link" href="#term-experience">体验（experience）</a>。
+        它不是在「想帮忙」。
+      </li>
+      <li>模型没有理解，也没有感受。它只是在算下一个 token 的概率。</li>
+      <li>
+        <a class="term-link" href="#term-harness">Harness</a>
+        不是模型的一部分。它是模型外面的软件，是别人写出来的程序。
+      </li>
+      <li>「读遍图书馆的人」会累、会忘、会有情绪；模型都不会。</li>
+      <li>人做完形填空会记住文章内容；模型只是调整了参数，不是背下了原文。</li>
+    </ul>
+
+    <div class="callout warn">
+      <p><strong>记住：</strong>类比是拐杖，不是地图。用完就放下。</p>
+    </div>
+  </section>
+
+  <!-- ================= 第 8 页：总结 ================= -->
+  <section class="page" id="page-8" aria-label="第 8 页：总结">
+    <h2>总结：谁负责什么</h2>
+
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">模型负责</th>
+          <th scope="col">Harness 负责</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>理解问题</td><td>提供上下文和记忆</td></tr>
+        <tr><td>组织语言</td><td>检索资料</td></tr>
+        <tr><td>生成回答</td><td>调用工具</td></tr>
+        <tr><td>遵循指令</td><td>执行动作、检查结果、控制权限</td></tr>
+      </tbody>
+    </table>
+
+    <p class="takeaway">AI 应用 = 训练好的模型 + 会干活的 harness。</p>
+
+    <p>
+      而从文字资源，到 AI 应用，中间要经过五个阶段：
+    </p>
+
+    <div class="roadmap" aria-label="训练路线总结">
+      <div class="road-step">① 预训练<span>pretraining</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">② 基础大模型<span>base LLM</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">③ 后训练<span>post-training</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">④ 框架<span>harness</span></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="road-step">⑤ AI 应用<span>AI application</span></div>
+    </div>
+
+    <div class="callout">
+      <p><strong>① 预训练（pretraining）——把书读厚</strong></p>
+      <p>
+        让模型读海量文本，反复练习「猜下一个词」。答案不用人写，文本本身的下一个词就是答案。
+        这一步学会了语言规律和常识，但没有教它「怎么帮人办事」。
+      </p>
+      <ul>
+        <li><a class="term-link" href="#term-token">token（词元）</a></li>
+      </ul>
+    </div>
+
+    <div class="callout">
+      <p><strong>② 基础大模型（base LLM）——会续写，不会帮忙</strong></p>
+      <p>
+        预训练结束时的产物。它只会算下一个 token 的概率，一步步接出整段话。
+        不是助手：不会查资料、不会用工具、不会记住你，还可能编出听起来合理的错话。
+      </p>
+      <ul>
+        <li><a class="term-link" href="#term-predict-next-token">预测下一个 token（predict the next token）</a></li>
+      </ul>
+    </div>
+
+    <!-- ③ 后训练 -->
+    <div class="callout">
+      <p><strong>③ 后训练（post-training）——学会听指令</strong></p>
+      <p>
+        用「指令 + 好答案」的例子，加上人类偏好，把模型的行为改成遵循指令、有帮助、更安全。
+        它改的是行为，不是知识，所以幻觉和新信息问题仍然存在。
+      </p>
+      <ul>
+        <li><a class="term-link" href="#term-instruction-tuning">指令微调（instruction tuning）</a></li>
+      </ul>
+    </div>
+
+    <div class="callout">
+      <p><strong>④ 框架（harness）——给助手配上工具</strong></p>
+      <p>
+        模型外面的软件，有一整套工具箱。它负责管上下文、存记忆、检索资料、调用工具、检查结果、控制权限。
+        模型负责「说」，框架负责「做」。
+      </p>
+      <ul>
+        <li><a class="term-link" href="#term-rag">RAG（检索增强生成）</a></li>
+      </ul>
+    </div>
+
+    <div class="callout">
+      <p><strong>⑤ AI 应用（AI application）——最终端到你面前的东西</strong></p>
+      <p>
+        训练好的模型 + 会干活的框架，合起来才是一个能用的 AI 应用。
+        你在手机上用的 AI 助手，背后就是这条路线跑完的结果。
+      </p>
+    </div>
+
+    <p class="takeaway">记忆口诀：预训练=读书，后训练=培训，harness=工具箱</p>
+
+
+  </section>
+
+  <!-- ================= 第 9 页：术语表 ================= -->
+  <section class="page" id="page-9" aria-label="第 9 页：术语表">
+    <h2>术语表</h2>
+    <p>下面按出现顺序列出了本资源中的全部术语。格式：术语（English）— 解释。</p>
+
+    <div class="term-entry" id="term-pretraining">
+      <p class="term-name">预训练（pretraining）</p>
+      <p class="term-def">训练大模型的第一步：让它读海量文本，反复练习「猜下一个词」，从而学会语言和知识。</p>
+    </div>
+
+    <div class="term-entry" id="term-parameters">
+      <p class="term-name">参数（parameters）</p>
+      <p class="term-def">
+        参数就是一个“可以变来变去、但一变就影响结果”的数。比如对于一条直线 y = ax，a 就是参数，a 变化时，y就跟着变。模型内部有很多参数，它们需要通过训练不断调整。你可以把它们想象成调音台上几亿到几千亿个旋钮：每个旋钮的数值，都会影响模型对文字的反应。训练时，模型每猜一次下一个 token，就根据猜得对不对，把所有旋钮微调一点点。这个过程重复亿万次，旋钮的组合就慢慢「记住」了语言的规律和知识。但要注意：知识不是像数据库那样一条条存进去，而是分散在这几千亿个数字的相互关系中。所以模型无法准确指出「哪条知识存在哪个参数里」，这也是它有时会「记混」、产生幻觉的原因。参数量越大，模型通常越聪明，但训练和运行也越贵。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-base-llm">
+      <p class="term-name">基础大模型（base LLM）</p>
+      <p class="term-def">只经过预训练、靠「预测下一个 token」来续写文字的模型，还不是一个会帮忙的助手。</p>
+    </div>
+
+    <div class="term-entry" id="term-token">
+      <p class="term-name">token（词元）</p>
+      <p class="term-def">
+        模型处理文字的最小单位，可能是一个字、一个词，也可能是词的一部分。它不是「字」，而是模型自己切出来的片段。例如「今天天气真好」可能被切成：<code>今天</code>、<code>天气</code>、<code>真</code>、<code>好</code> 四个 token；英文里 <code>playing</code> 可能被切成 <code>play</code> 和 <code>ing</code>。模型不直接看汉字或字母，而是先把文字转成一串 token 编号，再对这些编号做计算。所以 token 是模型理解文字的起点，也决定了模型一次能看多长的内容。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-predict-next-token">
+      <p class="term-name">预测下一个 token（predict the next token）</p>
+      <p class="term-def">
+        模型看着前面的文字，算出下一个位置可能出现的所有 token 以及各自概率。比如输入「今天天气真」，模型可能输出：「好」60%、「热」25%、「冷」10%……然后按概率选一个，接到后面，再继续算下一个。它并不是在「理解」天气，只是在做数学计算：根据训练中见过的模式，算出下一个 token 的概率分布。所以基础大模型本质上是一台「下一个词概率计算器」，它的全部输出都是这样一步步算出来的。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-post-training">
+      <p class="term-name">后训练（post-training）</p>
+      <p class="term-def">预训练之后进行的第二轮训练，用来把模型的行为调成「遵循指令、有帮助、更安全」。</p>
+    </div>
+
+    <div class="term-entry" id="term-instruction-tuning">
+      <p class="term-name">指令微调（instruction tuning）</p>
+      <p class="term-def">
+        用大量「指令 + 好答案」的例子训练模型，让它学会照着指令回答。例如给模型看：「请把‘猫’翻译成英文」→「cat」；「总结下面这段话」→「……」。看多了，模型就学会：看到指令，要给出对应的答案，而不是随便续写。指令微调和后训练里的「人类反馈」是搭档：指令微调教模型「什么是指令、该怎么答」，人类反馈则教模型「哪种回答更好、更安全」。前者像照着课本学，后者像有人批改作业。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-human-feedback">
+      <p class="term-name">人类反馈（human feedback）</p>
+      <p class="term-def">
+        让人比较模型的几个回答，挑出更好的那个，再用这些偏好继续训练模型。例如模型对「怎么交朋友」给出三个回答，人选出最友善、最安全的那个，模型就学着以后多产生这类回答。它和指令微调的区别是：指令微调教模型「照着指令答」，人类反馈教模型「哪个答案更好」。两者经常一起用：先指令微调让模型会答题，再用人类反馈让它的回答更符合人的喜好和价值观。可以理解为：指令微调是上课，人类反馈是考试后老师给你打分。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-hallucination">
+      <p class="term-name">幻觉（hallucination）</p>
+      <p class="term-def">
+        模型说出听起来很合理、但其实是错的内容。原因是：训练时首要目标是「让语言流畅、像人写的」，而不是「保证事实准确」。模型只见过文本，不知道文本背后的事实。它学到的是「哪些词经常一起出现」，而不是「世界上到底发生了什么」。所以当它不知道答案时，仍会按语言习惯编出一个流畅的句子。例如问它「某本书的作者是谁」，它可能给出一个像真名字的假名字。要减少幻觉，需要靠外部检索或人工检查，而不是只靠模型自己。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-harness">
+      <p class="term-name">框架（harness）</p>
+      <p class="term-def">模型外面的软件，负责给模型加上记忆、检索、工具、检查和权限等能力。</p>
+    </div>
+
+    <div class="term-entry" id="term-context">
+      <p class="term-name">上下文（context）</p>
+      <p class="term-def">这一次回答中，实际放进模型视野里的全部文字，包括用户的问题和框架补上的资料。模型的上下文首先包含当前「对话」，即「当前聊天窗口中的所有聊天记录」。除非给模型提供记忆，否则模型不知道你在其他窗口和它聊了什么。</p>
+    </div>
+
+    <div class="term-entry" id="term-memory">
+      <p class="term-name">记忆（memory）</p>
+      <p class="term-def">
+        把过去的对话或用户信息保存下来，需要的时候再放进上下文里。记忆和上下文的区别是：上下文是「这一次」模型实际看到的全部文字，用完就没了；记忆是「跨多次对话」保存下来的信息，可以下次再用。比如你告诉助手「我叫小明」，它把这条存进记忆；下次你再问问题，框架就把「用户叫小明」放进上下文，模型才知道你是谁。没有记忆，每次对话都是第一次见面；没有上下文，模型连当前这句话都看不到。
+      </p>
+    </div>
+
+    <div class="term-entry" id="term-retrieval">
+      <p class="term-name">检索（retrieval）</p>
+      <p class="term-def">一个动作。去外部资料里找出相关内容，再把这些内容交给模型。</p>
+    </div>
+
+    <div class="term-entry" id="term-rag">
+      <p class="term-name">RAG（检索增强生成，Retrieval-Augmented Generation）</p>
+      <p class="term-def">一套做法，包括「查找+交付+生成」三个步骤：先检索资料，再把资料交给模型，让模型依据资料生成回答。这样能减少模型凭空乱说。</p>
+    </div>
+
+    <div class="term-entry" id="term-tool-calling">
+      <p class="term-name">工具调用（tool calling）</p>
+      <p class="term-def">去调用外部程序（比如天气接口或计算器），拿到真实数据或完成一个操作。</p>
+    </div>
+
+    <div class="term-entry" id="term-permissions">
+      <p class="term-name">权限（permissions）</p>
+      <p class="term-def">规定这个应用能做哪些事、不能做哪些事的规则。</p>
+    </div>
+
+    <div class="term-entry" id="term-human-in-the-loop">
+      <p class="term-name">human-in-the-loop（人类在环 / 人在回路）</p>
+      <p class="term-def">在关键步骤让人来确认或做决定，而不是让系统自己一路做到底。</p>
+    </div>
+
+    <div class="term-entry" id="term-api">
+      <p class="term-name">API（应用程序接口，Application Programming Interface）</p>
+      <p class="term-def">程序之间约定好的对接方式，让一个程序能向另一个程序要数据或下指令。</p>
+    </div>
+
+    <div class="term-entry" id="term-intention">
+      <p class="term-name">意图（intention）</p>
+      <p class="term-def">想要达到某个目的的念头。模型没有意图。</p>
+    </div>
+
+    <div class="term-entry" id="term-experience">
+      <p class="term-name">体验（experience）</p>
+      <p class="term-def">亲身经历和感受。模型没有体验。</p>
+    </div>
+
+    <button class="back-btn" id="backBtn" type="button">←返回原页</button>
+  </section>
+
+  <!-- ================= 第 10 页：来源 ================= -->
+  <section class="page" id="page-10" aria-label="第 10 页：来源">
+    <h2>来源</h2>
+    <p>下面是本资源参考的公开资料。日期是这些资料首次发布的时间。</p>
+
+    <ul class="sources">
+
+      <li>
+        <p class="src-title">Training language models to follow instructions with human feedback</p>
+        <p class="src-meta">
+          作者：Long Ouyang, Jeff Wu, Xu Jiang, Diogo Almeida, Carroll L. Wainwright 等（OpenAI）<br>
+          日期：2022-03-04 · arXiv:2203.02155<br>
+          <a href="https://arxiv.org/abs/2203.02155" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2203.02155</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">GPT-4 Technical Report（官方模型报告）</p>
+        <p class="src-meta">
+          作者：OpenAI（Josh Achiam, Steven Adler, Sandhini Agarwal 等）<br>
+          日期：2023-03-15（arXiv 首次提交，后续有修订）· arXiv:2303.08774<br>
+          <a href="https://arxiv.org/abs/2303.08774" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2303.08774</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">Language Models are Few-Shot Learners（GPT-3 论文）</p>
+        <p class="src-meta">
+          作者：Tom B. Brown, Benjamin Mann, Nick Ryder 等（OpenAI）<br>
+          日期：2020-05-28 · arXiv:2005.14165 · 后发表于 NeurIPS 2020<br>
+          <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2005.14165</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">The Claude 3 Model Family: Opus, Sonnet, Haiku（官方模型卡）</p>
+        <p class="src-meta">
+          组织：Anthropic<br>
+          日期：2024-03-04<br>
+          <a href="https://www-cdn.anthropic.com/de8ba9b01c9ab7cbabf5c33b80b7bbc618857627/Model_Card_Claude_3.pdf" target="_blank" rel="noopener noreferrer">https://www-cdn.anthropic.com/de8ba9b01c9ab7cbabf5c33b80b7bbc618857627/Model_Card_Claude_3.pdf</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks（RAG 论文）</p>
+        <p class="src-meta">
+          作者：Patrick Lewis, Ethan Perez, Aleksandra Piktus, Fabio Petroni, Vladimir Karpukhin 等<br>
+          日期：2020-05-22 · arXiv:2005.11401 · 后发表于 NeurIPS 2020<br>
+          <a href="https://arxiv.org/abs/2005.11401" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2005.11401</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">ReAct: Synergizing Reasoning and Acting in Language Models（工具调用相关论文）</p>
+        <p class="src-meta">
+          作者：Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, Yuan Cao<br>
+          日期：2022-10-06 · arXiv:2210.03629 · 后发表于 ICLR 2023<br>
+          <a href="https://arxiv.org/abs/2210.03629" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2210.03629</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">客户端 Web API 简介（API 的通俗说明）</p>
+        <p class="src-meta">
+          组织：Mozilla（MDN Web Docs）<br>
+          最新更新：2025-07-03<br>
+          中文版：<a href="https://developer.mozilla.org/zh-CN/docs/Learn_web_development/Extensions/Client-side_APIs" target="_blank" rel="noopener noreferrer">https://developer.mozilla.org/zh-CN/docs/Learn_web_development/Extensions/Client-side_APIs</a><br>
+          英文版：<a href="https://developer.mozilla.org/en-US/docs/Learn/JavaScript/Client-side_web_APIs/Introduction" target="_blank" rel="noopener noreferrer">https://developer.mozilla.org/en-US/docs/Learn/JavaScript/Client-side_web_APIs/Introduction</a>
+        </p>
+      </li>
+
+      <li>
+        <p class="src-title">生成式人工智能导论 2024（中文课程镜像与作业）</p>
+        <p class="src-meta">
+          作者：李宏毅（HUNG-YI LEE）· 中文镜像整理：caoruihua<br>
+          <a href="https://github.com/caoruihua/AI-Guide-and-Demos-zh_CN" target="_blank" rel="noopener noreferrer">https://github.com/caoruihua/AI-Guide-and-Demos-zh_CN</a>
+        </p>
+      </li>
+
+    </ul>
+
+    <div class="callout">
+      <p>
+        说明：本资源用简化语言解释概念。真实的 AI 系统更复杂，
+        不同公司用的训练方法也不完全一样。
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var TOTAL = 10;
+  var GLOSSARY_PAGE = 9;
+  var currentPage = 1;
+  var glossaryReturnPage = 8;
+  var highlightTimer = null;
+
+  var pages = Array.prototype.slice.call(document.querySelectorAll(".page"));
+  var prevBtn = document.getElementById("prevBtn");
+  var nextBtn = document.getElementById("nextBtn");
+  var indicator = document.getElementById("pageIndicator");
+  var backBtn = document.getElementById("backBtn");
+
+  /* ---------- 切换页面 ---------- */
+  function showPage(n, options) {
+    options = options || {};
+
+    if (n < 1) { n = 1; }
+    if (n > TOTAL) { n = TOTAL; }
+    currentPage = n;
+
+    for (var i = 0; i < pages.length; i++) {
+      if (i + 1 === n) {
+        pages[i].classList.add("active");
+      } else {
+        pages[i].classList.remove("active");
+      }
+    }
+
+    indicator.textContent = n + " / " + TOTAL;
+    prevBtn.disabled = (n === 1);
+    nextBtn.disabled = (n === TOTAL);
+
+    if (!options.keepScroll) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  /* ---------- 导航按钮 ---------- */
+  prevBtn.addEventListener("click", function () {
+    showPage(currentPage - 1);
+  });
+
+  nextBtn.addEventListener("click", function () {
+    showPage(currentPage + 1);
+  });
+
+  /* ---------- 术语表「返回原页」 ---------- */
+  if (backBtn) {
+    backBtn.addEventListener("click", function () {
+      showPage(glossaryReturnPage || 8);
+    });
+  }
+
+  /* ---------- 术语链接：跳到第 9 页对应条目 ---------- */
+  var termLinks = document.querySelectorAll("a.term-link");
+
+  function handleTermClick(event) {
+    event.preventDefault();
+
+    var href = this.getAttribute("href") || "";
+    var id = href.charAt(0) === "#" ? href.slice(1) : href;
+
+    if (currentPage !== GLOSSARY_PAGE) {
+      glossaryReturnPage = currentPage;
+    }
+
+    showPage(GLOSSARY_PAGE, { keepScroll: true });
+
+    window.setTimeout(function () {
+      var target = document.getElementById(id);
+      if (!target) { return; }
+
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("highlight");
+
+      if (highlightTimer) {
+        window.clearTimeout(highlightTimer);
+      }
+      highlightTimer = window.setTimeout(function () {
+        target.classList.remove("highlight");
+      }, 2200);
+    }, 60);
+  }
+
+  for (var i = 0; i < termLinks.length; i++) {
+    termLinks[i].addEventListener("click", handleTermClick);
+  }
+
+  /* ---------- 键盘左右方向键翻页 ---------- */
+  document.addEventListener("keydown", function (event) {
+    var tag = (event.target && event.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA") { return; }
+
+    if (event.key === "ArrowRight") {
+      showPage(currentPage + 1);
+    } else if (event.key === "ArrowLeft") {
+      showPage(currentPage - 1);
+    }
+  });
+
+  /* ---------- 初始化 ---------- */
+  showPage(1);
+})();
+</script>
+
+</body>
+</html>

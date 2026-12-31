@@ -100,6 +100,21 @@
         "slug": "itemforge",
         "no": "06", "name": "炼题工坊", "nameEn": "ItemForge",
         "tag": "Python · AI Agent", "year": "2026", "status": "已完成"
+      },
+      {
+        "slug": "typecraft",
+        "no": "07", "name": "打字训练器", "nameEn": "TypeCraft",
+        "tag": "Web · Typing Tutor", "year": "2026", "status": "已完成"
+      },
+      {
+        "slug": "ai-basics",
+        "no": "08", "name": "AI 基础学案", "nameEn": "AI Basics",
+        "tag": "Web · Interactive Notes", "year": "2026", "status": "已完成"
+      },
+      {
+        "slug": "cellular-ai",
+        "no": "09", "name": "Agar.io 启发式 AI 复刻", "nameEn": "Cellular",
+        "tag": "Web · Game AI", "year": "2026", "status": "已完成"
       }
     ]
   },

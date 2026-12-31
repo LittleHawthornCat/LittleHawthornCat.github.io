@@ -1,0 +1,59 @@
+Build a deployable desktop-only web app that teaches typing on a physical computer keyboard.
+
+Tech:
+- Use only HTML, CSS, and vanilla JavaScript.
+- Provide either a single index.html or a simple folder with index.html, style.css, script.js.
+- No backend, no build step required.
+
+Core features:
+- Measure English typing speed in WPM.
+- WPM formula: WPM = (correctly typed English characters ÷ 5) ÷ elapsed minutes.
+- Count correctly typed spaces and punctuation as correct characters.
+- Timer starts on the first keystroke and stops when the lesson/text is completed or the user clicks Stop.
+- After backspacing/correcting, only the final correct characters count toward WPM.
+- Show mistakes: highlight incorrect characters and show total error count.
+- Accuracy formula (official): final correct characters ÷ total target characters × 100%.
+- Also show keystroke accuracy as an additional metric: correct keystrokes ÷ total keystrokes × 100%.
+- Label the two metrics clearly so the user can tell them apart.
+- Show live WPM, final WPM, accuracy, errors, and elapsed time.
+- Include a restart button that resets timer, text, errors, and stats.
+- Include clear on-screen instructions.
+
+Practice content:
+- Include at least 5 guided lessons:
+  1. Home row: asdf jkl;
+  2. Top row: qwertyuiop
+  3. Bottom row: zxcvbnm
+  4. Numbers and common punctuation
+  5. Short sentences / paragraphs
+- Each lesson should have target text, current-character highlight, correct/incorrect color feedback, and a completion summary.
+- Optionally add a simple game mode such as falling words or timed challenge.
+
+UI/UX:
+- Desktop/laptop only; show a friendly message on small screens.
+- Auto-focus the typing area.
+- Do not allow paste.
+- Support Backspace.
+- Ignore Caps Lock differences unless the target text requires uppercase.
+- Show errors with both color and text/icon so it is not color-only.
+- Keep the layout clean and readable.
+
+README.md must include:
+- How to run locally
+- How to deploy to a static host such as GitHub Pages, Netlify, or Vercel
+- WPM calculation explanation with an example
+- Accuracy calculation explanation
+- Project structure
+- How to add or edit lessons
+- Known limitations:
+  - English only
+  - Desktop keyboard only
+  - No backend / no persistent scores
+  - Browser keyboard event differences
+  - Not suitable for mobile
+
+Acceptance criteria:
+- Opening index.html works without a build step.
+- A user can complete a lesson and see WPM, accuracy, errors, and time.
+- Restart resets all state.
+- README.md is complete.

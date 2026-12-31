@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DDPM 讲清楚扩散模型 · 翻页学案</title>
+<style>
+  :root{
+    --bg:#eef1f8;
+    --card:#ffffff;
+    --ink:#1f2437;
+    --muted:#5b6480;
+    --line:#e3e7f2;
+    --brand:#4f46e5;
+    --brand2:#7c3aed;
+    --blue:#2563eb;
+    --green:#059669;
+    --orange:#ea580c;
+    --purple:#7c3aed;
+    --shadow:0 18px 46px -18px rgba(35,45,90,.35), 0 2px 8px rgba(35,45,90,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(900px 500px at 8% -10%, #dbe4ff 0%, transparent 60%),
+      radial-gradient(800px 500px at 100% 0%, #f0e6ff 0%, transparent 55%),
+      var(--bg);
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{display:flex;height:100vh;height:100dvh}
+
+  /* ============ 左侧目录 ============ */
+  .toc{
+    width:252px;flex:0 0 252px;
+    display:flex;flex-direction:column;
+    padding:20px 12px 14px;
+    background:rgba(255,255,255,.72);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    border-right:1px solid var(--line);
+    z-index:60;
+  }
+  .toc-head{
+    font-size:12px;letter-spacing:2px;color:var(--muted);
+    padding:0 10px 12px;font-weight:700;
+  }
+  .toc-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:4px}
+  .toc-list::-webkit-scrollbar{width:6px}
+  .toc-list::-webkit-scrollbar-thumb{background:#ccd4ea;border-radius:99px}
+  .toc-item{
+    display:flex;align-items:center;gap:9px;
+    width:100%;text-align:left;cursor:pointer;
+    border:none;background:transparent;
+    padding:9px 10px;border-radius:10px;
+    font-size:13.5px;color:#39415c;line-height:1.45;
+    font-family:inherit;transition:background .18s,color .18s;
+  }
+  .toc-item:hover{background:#eaefff}
+  .toc-item .ti{
+    flex:0 0 auto;width:20px;height:20px;border-radius:6px;
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:11px;font-weight:700;
+    background:#e4e9fb;color:#5b6480;
+  }
+  .toc-item.active{background:linear-gradient(135deg,rgba(79,70,229,.12),rgba(124,58,237,.12));color:var(--brand);font-weight:600}
+  .toc-item.active .ti{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff}
+  .toc-foot{font-size:11.5px;color:#98a1bb;padding:10px 10px 0;line-height:1.6}
+
+  /* ============ 主区域 ============ */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .topbar{display:flex;align-items:center;gap:12px;padding:16px 24px 6px}
+  .brand{font-weight:800;font-size:15px;letter-spacing:.2px}
+  .brand em{
+    font-style:normal;
+    background:linear-gradient(135deg,var(--brand),var(--brand2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .brand small{font-weight:500;color:var(--muted);font-size:12px;margin-left:8px}
+  .spacer{flex:1}
+  .icon-btn{
+    display:none;
+    border:1px solid var(--line);background:#fff;border-radius:10px;
+    padding:8px 12px;font-size:13px;cursor:pointer;color:#39415c;font-family:inherit;
+  }
+  .icon-btn:hover{background:#f6f8ff}
+
+  /* ============ 书本 ============ */
+  .book{
+    flex:1;position:relative;min-height:0;
+    margin:6px 24px 0;
+    perspective:1800px;
+    perspective-origin:50% 40%;
+  }
+  .page{
+    position:absolute;inset:0;
+    overflow-y:auto;overflow-x:hidden;
+    padding:32px 38px 44px;
+    background:var(--card);
+    border-radius:20px;
+    box-shadow:var(--shadow);
+    border:1px solid rgba(255,255,255,.9);
+    opacity:0;
+    transform:translateX(46px) rotateY(-5deg) scale(.985);
+    transform-origin:left center;
+    transition:opacity .38s ease, transform .44s cubic-bezier(.22,.61,.36,1);
+    pointer-events:none;
+    will-change:transform,opacity;
+  }
+  .page.active{opacity:1;transform:none;pointer-events:auto}
+  .page::-webkit-scrollbar{width:8px}
+  .page::-webkit-scrollbar-thumb{background:#ccd4ea;border-radius:99px}
+  .page::-webkit-scrollbar-track{background:transparent}
+
+  /* ============ 底部导航 ============ */
+  .navbar{display:flex;align-items:center;gap:14px;padding:14px 24px 18px}
+  .btn{
+    border:1px solid var(--line);background:#fff;border-radius:11px;
+    padding:10px 18px;font-size:14px;cursor:pointer;color:#39415c;
+    font-family:inherit;transition:.18s;white-space:nowrap;
+  }
+  .btn:hover:not(:disabled){background:#f4f6ff;border-color:#c9d2f0;transform:translateY(-1px)}
+  .btn:disabled{opacity:.38;cursor:not-allowed}
+  .btn.primary{
+    background:linear-gradient(135deg,var(--brand),var(--brand2));
+    color:#fff;border:none;box-shadow:0 8px 20px -8px rgba(79,70,229,.85);
+  }
+  .btn.primary:hover:not(:disabled){filter:brightness(1.06)}
+  .progress{flex:1;height:6px;background:#dde3f3;border-radius:99px;overflow:hidden;min-width:40px}
+  .progress i{display:block;height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,var(--brand),var(--brand2));
+    transition:width .35s cubic-bezier(.22,.61,.36,1)}
+  .pager{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pager b{color:var(--brand);font-size:15px}
+
+  /* ============ 页面内容排版 ============ */
+  .page-title{
+    display:flex;align-items:center;gap:13px;
+    font-size:22px;margin:0 0 8px;line-height:1.4;
+  }
+  .page-title .idx{
+    flex:0 0 auto;width:38px;height:38px;border-radius:12px;
+    display:inline-flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,var(--brand),var(--brand2));
+    color:#fff;font-size:15px;font-weight:700;
+    box-shadow:0 8px 18px -8px rgba(79,70,229,.9);
+  }
+  .page-sub{color:var(--muted);font-size:13.5px;margin:0 0 22px 51px}
+
+  .block{
+    --c:var(--blue);
+    position:relative;
+    margin:0 0 20px;
+    padding:16px 18px 16px 20px;
+    border-radius:14px;
+    border:1px solid var(--line);
+    border-left:5px solid var(--c);
+    background:#fbfcff;
+  }
+  .block h3{
+    margin:0 0 12px;font-size:15.5px;color:var(--c);
+    display:flex;align-items:center;gap:9px;font-weight:800;
+  }
+  .block h3::before{
+    content:"";width:6px;height:16px;border-radius:3px;background:var(--c);
+  }
+  .block.pro{--c:var(--blue);background:linear-gradient(180deg,#f3f8ff,#fff)}
+  .block.plain{--c:var(--green);background:linear-gradient(180deg,#f2fdf8,#fff)}
+  .block.vis{--c:var(--orange);background:linear-gradient(180deg,#fff8f1,#fff)}
+  .block.term{--c:var(--purple);background:linear-gradient(180deg,#faf6ff,#fff)}
+
+  .items{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+  .items li{display:flex;gap:10px;font-size:14.8px;line-height:1.8;color:#2a3050}
+  .items li .n{flex:0 0 auto;font-style:normal;font-weight:800;color:var(--c);line-height:1.8}
+  .items li strong{
+    color:#1b1a45;font-weight:700;
+    background:linear-gradient(transparent 62%, #c7d2fe 62%);
+    padding:0 1px;border-radius:2px;
+  }
+
+  .vis-text{
+    margin:0;font-size:15px;line-height:1.95;color:#3a2a17;
+    background:#fff4e6;border-radius:12px;padding:14px 16px;
+    border:1px dashed #ffd3a8;
+  }
+  .vis-text b{color:var(--orange)}
+
+  .terms{display:grid;grid-template-columns:repeat(auto-fill,minmax(238px,1fr));gap:10px}
+  .term{
+    background:#fff;border:1px solid var(--line);border-radius:11px;
+    padding:10px 12px;transition:.18s;
+  }
+  .term:hover{border-color:#cfc4f5;box-shadow:0 6px 16px -12px rgba(124,58,237,.9);transform:translateY(-1px)}
+  .term b{display:block;font-size:13.6px;color:#43268f;margin-bottom:4px;font-weight:700}
+  .term span{font-size:13px;color:var(--muted);line-height:1.65}
+
+  /* 公式块 */
+  .formula{
+    margin:13px 0;
+    padding:14px 18px;
+    border-radius:12px;
+    background:#0f172a;
+    color:#e6edf7;
+    font-family:"Cambria","Georgia","Times New Roman",serif;
+    font-size:16.5px;letter-spacing:.4px;line-height:1.85;
+    overflow-x:auto;white-space:nowrap;
+    border:1px solid #1e293b;
+    box-shadow:0 12px 26px -18px rgba(15,23,42,.9);
+  }
+  .formula sub,.formula sup{font-size:.7em}
+  .formula .tag{
+    display:inline-block;margin-left:12px;font-size:12px;letter-spacing:0;
+    color:#7dd3fc;font-family:inherit;
+  }
+  .formula em{font-style:italic;color:#a5b4fc}
+
+  .note{
+    font-size:13px;color:var(--muted);line-height:1.75;
+    background:#f6f8ff;border-left:3px solid #c7d2fe;
+    border-radius:0 10px 10px 0;padding:10px 14px;margin:12px 0 0;
+  }
+
+  /* 封面 */
+  .cover{display:flex;flex-direction:column;justify-content:center;min-height:100%;padding:10px 0}
+  .cover-badge{
+    display:inline-block;width:fit-content;
+    font-size:12px;letter-spacing:2px;font-weight:700;color:var(--brand);
+    background:rgba(79,70,229,.1);border-radius:99px;padding:6px 14px;margin-bottom:20px;
+  }
+  .cover h1{
+    font-size:36px;line-height:1.3;margin:0 0 12px;letter-spacing:-.5px;
+    background:linear-gradient(120deg,#1e1b4b 20%,#4f46e5 60%,#7c3aed 90%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .cover-sub{color:var(--muted);font-size:14.5px;margin:0 0 30px;letter-spacing:.4px}
+  .cover-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:26px}
+  .chip{
+    border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff;
+    box-shadow:0 8px 20px -18px rgba(35,45,90,.6);
+  }
+  .chip b{display:block;font-size:14px;margin-bottom:5px}
+  .chip:nth-child(1) b{color:var(--blue)}
+  .chip:nth-child(2) b{color:var(--green)}
+  .chip:nth-child(3) b{color:var(--orange)}
+  .chip:nth-child(4) b{color:var(--purple)}
+  .chip span{font-size:12.8px;color:var(--muted);line-height:1.6}
+  .cover-tip{font-size:13px;color:#8b93ad;margin:0}
+  .cover-tip kbd{
+    font-family:inherit;background:#fff;border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:12px;color:#39415c;
+  }
+
+  /* 总结页流程 */
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 20px}
+  .flow-step{
+    flex:1 1 160px;background:#fff;border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;box-shadow:0 8px 20px -18px rgba(35,45,90,.7);
+  }
+  .flow-step b{display:block;font-size:13.5px;color:var(--brand);margin-bottom:5px}
+  .flow-step span{font-size:12.5px;color:var(--muted);line-height:1.6;display:block}
+  .flow-arrow{align-self:center;color:#b9c2df;font-size:18px;font-weight:700}
+  .quote{
+    font-size:15.5px;line-height:2;color:#1e1b4b;
+    background:linear-gradient(135deg,rgba(79,70,229,.09),rgba(124,58,237,.09));
+    border-radius:14px;padding:18px 20px;border:1px solid #ddd6fe;margin:0 0 20px;
+  }
+
+  /* 遮罩 */
+  .overlay{
+    display:none;position:fixed;inset:0;background:rgba(20,25,50,.35);
+    backdrop-filter:blur(2px);z-index:55;
+  }
+  .overlay.show{display:block}
+
+  /* ============ 响应式 ============ */
+  @media (max-width:880px){
+    .toc{
+      position:fixed;left:0;top:0;bottom:0;
+      transform:translateX(-102%);
+      transition:transform .3s cubic-bezier(.22,.61,.36,1);
+      box-shadow:24px 0 60px -30px rgba(20,25,60,.7);
+      width:270px;flex-basis:270px;
+    }
+    .toc.open{transform:none}
+    .icon-btn{display:inline-flex}
+    .brand small{display:none}
+    .topbar{padding:14px 16px 4px}
+    .book{margin:4px 12px 0;perspective:900px}
+    .page{padding:22px 18px 34px;border-radius:16px}
+    .page-title{font-size:19px;gap:10px}
+    .page-title .idx{width:32px;height:32px;font-size:13px;border-radius:10px}
+    .page-sub{margin-left:42px;font-size:12.5px}
+    .items li{font-size:14.2px}
+    .navbar{padding:10px 12px 14px;gap:9px}
+    .btn{padding:9px 14px;font-size:13.5px}
+    .cover h1{font-size:27px}
+    .formula{font-size:14.5px;padding:12px 14px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ================= 左侧目录 ================= -->
+  <aside class="toc" id="toc">
+    <div class="toc-head">学 案 目 录</div>
+    <nav class="toc-list" id="tocList"></nav>
+    <div class="toc-foot">← → 翻页 · 目录可跳转<br>进度自动保存</div>
+  </aside>
+  <div class="overlay" id="overlay"></div>
+
+  <!-- ================= 主区域 ================= -->
+  <div class="main">
+    <div class="topbar">
+      <button class="icon-btn" id="tocToggle">☰ 目录</button>
+      <div class="brand"><em>DDPM</em> 讲清楚扩散模型<small>去噪扩散概率模型 · 翻页学案</small></div>
+      <div class="spacer"></div>
+      <div class="pager" id="pager"><b>1</b> / 8</div>
+    </div>
+
+    <main class="book" id="book">
+
+      <!-- ========== 封面 ========== -->
+      <section class="page" data-title="封面 · 阅读指南">
+        <div class="cover">
+          <div class="cover-badge">AI 小 白 也 能 懂</div>
+          <h1>用 DDPM 讲清楚扩散模型</h1>
+          <p class="cover-sub">Denoising Diffusion Probabilistic Models · 去噪扩散概率模型</p>
+
+          <div class="cover-grid">
+            <div class="chip"><b>专业解释</b><span>术语准确、机制完整，保留公式与推导链条</span></div>
+            <div class="chip"><b>通俗解释</b><span>逐句把专业解释里的术语翻译成人话，不并列、不省略</span></div>
+            <div class="chip"><b>直观理解</b><span>用比喻和生活化画面做二次具象化</span></div>
+            <div class="chip"><b>术语清单</b><span>关键概念速查，随手回顾</span></div>
+          </div>
+
+          <p class="cover-tip">用键盘 <kbd>←</kbd> <kbd>→</kbd>、下方按钮或手指左右滑动翻页；左侧目录可直达任意页。</p>
+        </div>
+      </section>
+
+      <!-- ========== 1 扩散模型是用来干什么的 ========== -->
+      <section class="page" data-title="1 扩散模型是用来干什么的">
+        <h2 class="page-title"><span class="idx">1</span>扩散模型是用来干什么的</h2>
+        <p class="page-sub">先弄清它解决的问题，再谈怎么训练、怎么生成。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>扩散模型是一类<strong>生成模型</strong>。</li>
+            <li><i class="n">②</i>它要学习真实数据的<strong>分布</strong>，例如图像、音频、分子结构的统计规律。</li>
+            <li><i class="n">③</i>训练时先用<strong>前向扩散过程</strong>逐步给真实样本加高斯噪声，破坏其结构。</li>
+            <li><i class="n">④</i>再学习一个<strong>反向去噪过程</strong>，从被噪声破坏的样本逐步恢复出数据。</li>
+            <li><i class="n">⑤</i>训练好后，从纯噪声出发反复去噪，就能<strong>采样生成</strong>新样本；也可以做<strong>条件生成</strong>，如按文字、类别、草图生成。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>它属于“从无到有造数据”的一类模型。</li>
+            <li><i class="n">②</i>它想摸清真实图片、声音等东西在特征空间里通常长什么样、有哪些常见形态和规律。</li>
+            <li><i class="n">③</i>训练时故意把真实样本一层层弄乱、弄糊，往里掺随机噪声，直到结构几乎看不出来。</li>
+            <li><i class="n">④</i>再让模型学会把这种被弄乱的东西一步步收拾回来，恢复出原来的样子。</li>
+            <li><i class="n">⑤</i>学会以后，拿一团完全随机的噪声当起点，反复收拾，就能造出没见过的新样本；如果额外给文字或类别提示，还能按提示造。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像教一个<b>修画师</b>：先把名画反复撒沙、泼墨，直到变成一团灰；再教他从这团灰里一步步把沙墨擦掉，恢复成画。学会后，给他一团全新的灰，他也能“<b>显影</b>”出一幅新画，而不是把原画复印出来。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>生成模型</b><span>能造出类似真实数据的新样本的模型。</span></div>
+            <div class="term"><b>数据分布</b><span>真实样本整体上常见的形态和规律。</span></div>
+            <div class="term"><b>前向扩散</b><span>人为逐步加噪声、破坏样本的过程。</span></div>
+            <div class="term"><b>反向去噪</b><span>从噪声逐步恢复数据的过程。</span></div>
+            <div class="term"><b>采样生成</b><span>从随机噪声出发造出新样本。</span></div>
+            <div class="term"><b>条件生成</b><span>额外给文字、类别等提示来控制生成内容。</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 2-0 ========== -->
+      <section class="page" data-title="2-0 材料是什么，目标是什么">
+        <h2 class="page-title"><span class="idx">2-0</span>材料是什么，目标是什么</h2>
+        <p class="page-sub">训练开始前，先把“用什么练”和“练成什么样”说清楚。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>训练材料包括真实数据样本 <em>x₀ ~ q_data</em>、标准高斯噪声 <em>ε ~ N(0, I)</em>、随机时间步 <em>t ~ U{1,…,T}</em>、带时间条件的去噪网络 <em>ε_θ(x_t, t)</em>，以及预设的噪声调度 <em>β_t</em>。</li>
+            <li><i class="n">②</i>训练目标是让网络在给定加噪样本 <em>x_t</em> 和时间步 <em>t</em> 时，预测出当初加入的噪声 <em>ε</em>。</li>
+            <li><i class="n">③</i>DDPM 常用简化损失：</li>
+          </ul>
+          <div class="formula">
+            L<sub>simple</sub> = 𝔼<sub>x₀,t,ε</sub> [ ‖ ε − ε<sub>θ</sub>(x<sub>t</sub>, t) ‖² ]<span class="tag">均方误差，越小越好</span>
+          </div>
+          <div class="formula">
+            x<sub>t</sub> = √ᾱ<sub>t</sub> · x₀ + √(1 − ᾱ<sub>t</sub>) · ε<span class="tag">闭式加噪公式</span>
+          </div>
+          <ul class="items">
+            <li><i class="n">④</i>这个目标等价于学习反向去噪方向，进而逼近真实数据分布。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>手头要有一批真实样本；还要能抽取标准随机噪声；每次随机挑一个“被弄糊到第几步”的步数；准备一个会看糊图并知道当前步数的猜噪声网络；事先定好每一步往里掺多少噪声的日程表。</li>
+            <li><i class="n">②</i>训练时希望这个网络看到一张被掺过噪声的样本、又知道当前糊到第几步后，能猜出当时掺进去的那团随机噪声是什么。</li>
+            <li><i class="n">③</i>具体评分就是：网络猜的噪声和真实掺入噪声之间的差距平方，平均越小越好；被掺噪样本可以用原样本、真实噪声和累计噪声强度直接混合出来。</li>
+            <li><i class="n">④</i>猜噪声猜得准，等于学会了往哪个方向把糊图往回修；反复修的方向学好了，就能逼近真实样本的整体规律。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像做一套“<b>找茬题</b>”：材料是原画、随机撒上去的沙、撒沙次数、一个答题学生、一张撒沙强度表。目标是训练学生看糊图判断“哪些沙是后来撒的”。学生不需要背原画，而是练出<b>辨噪眼力</b>。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>真实样本 x₀</b><span>训练集里的原数据。</span></div>
+            <div class="term"><b>高斯噪声 ε</b><span>标准随机噪声。</span></div>
+            <div class="term"><b>时间步 t</b><span>当前加噪到第几步。</span></div>
+            <div class="term"><b>去噪网络 ε_θ</b><span>带参数、会猜噪声的网络。</span></div>
+            <div class="term"><b>噪声调度 β_t</b><span>每一步加多少噪声的安排。</span></div>
+            <div class="term"><b>简化损失</b><span>预测噪声与真实噪声的均方误差。</span></div>
+          </div>
+          <p class="note">ᾱ 读作 “alpha bar”，是 ᾱ<sub>t</sub> = α₁·α₂·…·α<sub>t</sub> 的累计保留比例，越到后面越接近 0。</p>
+        </div>
+      </section>
+
+      <!-- ========== 2-1 训练前 ========== -->
+      <section class="page" data-title="2-1 训练前">
+        <h2 class="page-title"><span class="idx">2-1</span>训练前</h2>
+        <p class="page-sub">还没开始练，先把规则、学生和评分标准摆好。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>先确定总步数 <em>T</em> 和噪声调度 <em>β₁,…,β_T</em>，并计算 <em>α_t = 1 − β_t</em>、<em>ᾱ_t = ∏ α_s</em>。</li>
+            <li><i class="n">②</i>选择去噪网络结构，DDPM 常用 <strong>U-Net</strong>，并把时间步 <em>t</em> 通过<strong>时间嵌入</strong>注入网络。</li>
+            <li><i class="n">③</i>对训练数据做归一化等预处理，准备小批量数据加载器。</li>
+            <li><i class="n">④</i>确定损失函数、优化器、学习率、批大小、训练轮数等超参数，并初始化网络参数 <em>θ</em>。</li>
+            <li><i class="n">⑤</i>此时还没有“生成能力”，只是把学习规则、答题学生和评分标准准备好。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>先定总共要弄糊多少步，以及每一步掺噪声的力度；再算出每一步保留多少原信息、到当前步累计保留多少原信息。</li>
+            <li><i class="n">②</i>选一个擅长处理图像的网络骨架，通常用能多尺度看图的 U-Net；还要把“现在是第几步”这种时间信息塞进网络，让它知道当前糊到什么程度。</li>
+            <li><i class="n">③</i>把训练样本整理成统一尺度，做成能一批一批取用的小数据包。</li>
+            <li><i class="n">④</i>定好用哪种差距评分、用什么方法调参数、每次学多快、一次取多少样本、学多少轮，并给网络参数一个初始值。</li>
+            <li><i class="n">⑤</i>这时候模型还不会造样本，只是把题目、学生结构、评分规则和训练日程都摆好。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像开班前准备：定撒沙规则表，造一个多尺度观察的“<b>辨噪师傅</b>”，给他装上“<b>当前第几层糊</b>”的时钟，再把训练图片整理成练习册，最后定考试评分和训练计划。师傅还没练，当然还不会显影。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>T</b><span>总扩散步数。</span></div>
+            <div class="term"><b>β_t</b><span>第 t 步噪声强度。</span></div>
+            <div class="term"><b>α_t、ᾱ_t</b><span>保留信号的比例及累计比例。</span></div>
+            <div class="term"><b>U-Net</b><span>常用于扩散模型的多尺度图像网络。</span></div>
+            <div class="term"><b>时间嵌入</b><span>把时间步信息编码后送入网络。</span></div>
+            <div class="term"><b>超参数</b><span>训练前人为设定的配置。</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 2-2 训练时 ========== -->
+      <section class="page" data-title="2-2 训练时">
+        <h2 class="page-title"><span class="idx">2-2</span>训练时</h2>
+        <p class="page-sub">一轮一轮地对答案、改眼力。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>每轮从数据集中取一批真实样本 <em>x₀</em>。</li>
+            <li><i class="n">②</i>对每个样本随机采样一个时间步 <em>t</em>，并采样标准高斯噪声 <em>ε</em>。</li>
+            <li><i class="n">③</i>用闭式前向公式构造加噪样本：</li>
+          </ul>
+          <div class="formula">
+            x<sub>t</sub> = √ᾱ<sub>t</sub> · x₀ + √(1 − ᾱ<sub>t</sub>) · ε
+          </div>
+          <ul class="items">
+            <li><i class="n">④</i>把 <em>x_t</em> 和 <em>t</em> 输入网络，得到噪声预测 <em>ε_θ(x_t, t)</em>。</li>
+            <li><i class="n">⑤</i>计算损失 <em>‖ε − ε_θ(x_t,t)‖²</em>，反向传播，用优化器更新网络参数 <em>θ</em>。</li>
+            <li><i class="n">⑥</i>重复很多批次和轮次，使网络在不同噪声强度下都能给出较准的去噪方向。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>每一轮先抓一把真实样本出来练。</li>
+            <li><i class="n">②</i>对每张样本随便抽一个“糊到第几步”的难度等级，再抽一团标准随机噪声。</li>
+            <li><i class="n">③</i>按事先推好的混合公式，把原样本和这团噪声按当前累计强度混成一张加噪图。</li>
+            <li><i class="n">④</i>把这张混合图和当前步数一起交给网络，让它猜“这层糊里掺进去的随机噪声是什么”。</li>
+            <li><i class="n">⑤</i>拿它猜的噪声和真实噪声对答案，算差距；再把这个差距往回传，沿着让差距变小的方向调整网络参数。</li>
+            <li><i class="n">⑥</i>反复练很多批、很多轮，让网络面对轻微糊、重度糊等不同难度时，都能指出该往哪个方向修。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像<b>随机考试</b>：有时只撒一层薄沙，有时糊到几乎全灰；学生每次看糊图猜“后来撒的沙在哪”，对答案后调整眼力。练多了，他不是记住某张画，而是形成一套“<b>从糊到清该往哪擦</b>”的手感。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>小批量</b><span>一次取若干样本训练。</span></div>
+            <div class="term"><b>闭式前向公式</b><span>不用一步步加噪，可直接算出第 t 步加噪样本。</span></div>
+            <div class="term"><b>噪声预测</b><span>网络输出的“掺入噪声估计”。</span></div>
+            <div class="term"><b>反向传播</b><span>根据损失计算参数调整方向。</span></div>
+            <div class="term"><b>优化器</b><span>按梯度更新参数的算法。</span></div>
+            <div class="term"><b>去噪方向</b><span>从加噪样本指向更干净样本的修正方向。</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 2-3 成果的本质 ========== -->
+      <section class="page" data-title="2-3 成果的本质是什么">
+        <h2 class="page-title"><span class="idx">2-3</span>成果的本质是什么</h2>
+        <p class="page-sub">练完到底留下了什么？不是图片库。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>训练成果主要不是一张张存下来的训练样本，而是一组网络参数 <em>θ</em>，它参数化了噪声预测器 <em>ε_θ(x_t, t)</em>。</li>
+            <li><i class="n">②</i>该预测器近似前向过程加入的噪声，也等价于近似数据分布的对数密度梯度，即 <strong>score</strong> 的去噪形式。</li>
+            <li><i class="n">③</i>它给出的是“在某个时间步、某个加噪样本上，应该去掉什么噪声／往哪个方向修正”的函数。</li>
+            <li><i class="n">④</i>生成时反复调用这个函数，就近似实现<strong>反向马尔可夫链</strong>，从噪声分布走向数据分布。</li>
+            <li><i class="n">⑤</i>因此成果的本质是<strong>学到的去噪方向场／噪声预测函数</strong>，而不是训练集检索表。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>练完留下的主要不是一堆原图备份，而是一整套网络参数；这套参数让网络成为一个“看糊图和步数就能猜噪声”的工具。</li>
+            <li><i class="n">②</i>这个工具猜的是当初掺进去的随机噪声；换一种说法，它也在指出当前糊图往哪个方向改会更像真实样本。</li>
+            <li><i class="n">③</i>它给出的是一种通用本领：给定当前糊到什么程度、当前长什么样，应该擦掉哪一类随机成分、往哪边修。</li>
+            <li><i class="n">④</i>造样本时不断调用这套本领，就相当于把“从乱到清”的倒车路径一步步走完，从随机噪声逐渐靠近真实数据。</li>
+            <li><i class="n">⑤</i>所以真正学到的是“怎么修、往哪修”的函数，而不是把训练图藏起来到时拼贴。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像修画师练成后留下的不是画库，而是“<b>显影手感</b>”：看到不同糊度的画，他知道这一层该擦哪类沙、下一层又该往哪修。给他全新灰团，他也能按手感显影，而不是翻原画册。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>网络参数 θ</b><span>训练后留下的可调数值。</span></div>
+            <div class="term"><b>噪声预测器</b><span>输入加噪样本和时间，输出噪声估计的网络。</span></div>
+            <div class="term"><b>Score</b><span>数据分布密度增长方向，扩散模型可间接学习它。</span></div>
+            <div class="term"><b>反向马尔可夫链</b><span>从 x_T 逐步到 x_{t−1} 的倒推采样链。</span></div>
+            <div class="term"><b>去噪方向场</b><span>每个位置、每个时间步该往哪修的方向规律。</span></div>
+            <div class="term"><b>检索表</b><span>把训练样本存起来查表的做法，DDPM 不是这个。</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 3 生成 ========== -->
+      <section class="page" data-title="3 生成">
+        <h2 class="page-title"><span class="idx">3</span>生成</h2>
+        <p class="page-sub">从一团噪声，一步步显影出新样本。</p>
+
+        <div class="block pro">
+          <h3>专业解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>生成从纯噪声开始，采样 <em>x_T ~ N(0, I)</em>。</li>
+            <li><i class="n">②</i>对 <em>t = T, T−1, …, 1</em>，把当前 <em>x_t</em> 和时间步 <em>t</em> 输入训练好的网络，得到噪声估计 <em>ε_θ(x_t, t)</em>。</li>
+            <li><i class="n">③</i>用反向采样公式计算均值，再采样：</li>
+          </ul>
+          <div class="formula">
+            μ<sub>θ</sub>(x<sub>t</sub>, t) = (1 / √α<sub>t</sub>) · [ x<sub>t</sub> − (1 − α<sub>t</sub>) / √(1 − ᾱ<sub>t</sub>) · ε<sub>θ</sub>(x<sub>t</sub>, t) ]<span class="tag">反向均值</span>
+          </div>
+          <div class="formula">
+            x<sub>t−1</sub> = μ<sub>θ</sub>(x<sub>t</sub>, t) + σ<sub>t</sub> · z ,&nbsp; z ~ N(0, I)<span class="tag">σ²_t 取 β_t 或后验方差</span>
+          </div>
+          <ul class="items">
+            <li><i class="n">④</i>迭代到 <em>x₀</em>，就得到一个生成样本；当 <em>t = 1</em> 时通常不再加随机噪声。</li>
+            <li><i class="n">⑤</i>每一步只去掉一部分噪声并保留少量随机性，使采样既朝数据分布走，又不完全确定。</li>
+          </ul>
+        </div>
+
+        <div class="block plain">
+          <h3>通俗解释</h3>
+          <ul class="items">
+            <li><i class="n">①</i>先抓一团完全随机的噪声作为起点，相当于一张全是乱点的图。</li>
+            <li><i class="n">②</i>从最大步数开始倒着走；每一步都把当前乱图和“现在倒到第几步”交给训练好的猜噪声工具，让它判断当前这团乱里还含着哪类随机成分。</li>
+            <li><i class="n">③</i>按倒推公式，先用它的判断把当前图往干净方向修一部分，算出这一步修完后的中心样子；再按预设强度抖入一点点新的随机扰动，作为上一步的图；到最后一小步通常不再额外抖。</li>
+            <li><i class="n">④</i>这样一步步倒推，最后落到 <em>x₀</em>，就是造出来的样本。</li>
+            <li><i class="n">⑤</i>每次只擦掉一部分、还保留一点随机抖动，所以生成不是一次定死，而是沿着“从乱到清”的路径逐渐显影，既像真实数据又有多样性。</li>
+          </ul>
+        </div>
+
+        <div class="block vis">
+          <h3>直观理解</h3>
+          <p class="vis-text">像从一团沙开始显影：修画师每一步先判断“这层该擦哪些沙”，擦掉一部分；再<b>轻轻抖一下</b>，避免死板；然后进入下一层。擦到最后，一幅新画就显现出来。因为每次抖动不同，所以同一团噪声附近可以显出不同细节。</p>
+        </div>
+
+        <div class="block term">
+          <h3>术语清单</h3>
+          <div class="terms">
+            <div class="term"><b>x_T</b><span>生成起点的纯噪声。</span></div>
+            <div class="term"><b>反向采样</b><span>从大时间步往小时间步逐步去噪。</span></div>
+            <div class="term"><b>反向均值</b><span>当前步去噪后的中心估计。</span></div>
+            <div class="term"><b>σ_t</b><span>每步保留的随机抖动强度。</span></div>
+            <div class="term"><b>x₀</b><span>最终生成样本。</span></div>
+            <div class="term"><b>多样性</b><span>随机抖动带来的不同生成结果。</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 总结 ========== -->
+      <section class="page" data-title="总结 · 一句话总流程">
+        <h2 class="page-title"><span class="idx">✓</span>总结：一句话总流程</h2>
+        <p class="page-sub">把三部分串成一条线，回头再看每一页。</p>
+
+        <div class="flow">
+          <div class="flow-step"><b>① 准备</b><span>真实样本 + 随机噪声 + 随机时间步</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>② 加噪</b><span>x_t = √ᾱ_t·x₀ + √(1−ᾱ_t)·ε</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>③ 学猜噪声</b><span>最小化 ‖ε − ε_θ(x_t,t)‖²</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>④ 从噪声倒推</b><span>逐步去噪，落到 x₀</span></div>
+        </div>
+
+        <div class="quote">
+          DDPM 先用“逐步加噪”把真实样本弄糊，训练网络学会“看糊图和步数猜噪声”；训练成果是一套去噪方向函数；生成时从纯噪声出发，反复调用这套函数逐步擦噪，最后显影出新样本。
+        </div>
+
+        <div class="block term">
+          <h3>核心回顾</h3>
+          <div class="terms">
+            <div class="term"><b>目的</b><span>学习数据分布，从噪声采样生成新样本，可做条件生成。</span></div>
+            <div class="term"><b>材料</b><span>真实样本、高斯噪声、随机时间步、去噪网络、噪声调度。</span></div>
+            <div class="term"><b>目标</b><span>预测当初加入的噪声，等价于学去噪方向。</span></div>
+            <div class="term"><b>成果</b><span>一组参数化的噪声预测函数 / 去噪方向场，不是训练集检索表。</span></div>
+            <div class="term"><b>生成</b><span>从 x_T 出发，反向采样逐步得到 x₀，每步保留少量随机性。</span></div>
+            <div class="term"><b>一句话</b><span>先学会弄糊，再学会擦糊；擦得够好，就能从纯噪声造出新东西。</span></div>
+          </div>
+        </div>
+
+        <p class="note">恭喜学完 🎉 建议回到 2-2 与 3 两页对照公式再读一遍，训练和生成其实是同一条链路的两头。</p>
+      </section>
+
+    </main>
+
+    <div class="navbar">
+      <button class="btn" id="prevBtn">← 上一页</button>
+      <div class="progress"><i id="progressBar"></i></div>
+      <button class="btn primary" id="nextBtn">下一页 →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const book      = document.getElementById('book');
+  const pages     = Array.from(book.querySelectorAll('.page'));
+  const tocList   = document.getElementById('tocList');
+  const pager     = document.getElementById('pager');
+  const prevBtn   = document.getElementById('prevBtn');
+  const nextBtn   = document.getElementById('nextBtn');
+  const progressBar = document.getElementById('progressBar');
+  const toc       = document.getElementById('toc');
+  const tocToggle = document.getElementById('tocToggle');
+  const overlay   = document.getElementById('overlay');
+
+  const STORAGE_KEY = 'ddpm-course-page';
+  let cur = -1;
+
+  /* ---------- 生成目录 ---------- */
+  pages.forEach(function (page, i) {
+    const btn = document.createElement('button');
+    btn.className = 'toc-item';
+    btn.type = 'button';
+    btn.innerHTML =
+      '<span class="ti">' + (i === 0 ? '★' : i) + '</span>' +
+      '<span class="tt">' + page.dataset.title + '</span>';
+    btn.addEventListener('click', function () {
+      go(i);
+      closeToc();
+    });
+    tocList.appendChild(btn);
+  });
+  const tocItems = Array.from(tocList.querySelectorAll('.toc-item'));
+
+  /* ---------- 更新界面 ---------- */
+  function updateUI() {
+    pager.innerHTML = '<b>' + (cur + 1) + '</b> / ' + pages.length;
+    progressBar.style.width = ((cur + 1) / pages.length * 100) + '%';
+
+    prevBtn.disabled = cur <= 0;
+    nextBtn.disabled = cur >= pages.length - 1;
+    nextBtn.textContent = cur >= pages.length - 1 ? '已学完 ✓' : '下一页 →';
+
+    tocItems.forEach(function (el, i) {
+      el.classList.toggle('active', i === cur);
+    });
+    const activeItem = tocItems[cur];
+    if (activeItem && toc.scrollHeight > toc.clientHeight) {
+      activeItem.scrollIntoView({ block: 'nearest' });
+    }
+
+    try { localStorage.setItem(STORAGE_KEY, String(cur)); } catch (e) {}
+  }
+
+  /* ---------- 翻页 ---------- */
+  function go(idx) {
+    idx = Math.max(0, Math.min(pages.length - 1, idx));
+    if (idx === cur) return;
+
+    const next = pages[idx];
+
+    /* 首次进入，无动画 */
+    if (cur === -1) {
+      next.classList.add('active');
+      cur = idx;
+      updateUI();
+      return;
+    }
+
+    const dir  = idx > cur ? 1 : -1;
+    const prev = pages[cur];
+
+    /* 旧页滑出 */
+    prev.classList.remove('active');
+    prev.style.transition = 'opacity .26s ease, transform .32s ease';
+    prev.style.opacity = '0';
+    prev.style.transform =
+      dir > 0 ? 'translateX(-46px) rotateY(5deg) scale(.985)'
+              : 'translateX(46px) rotateY(-5deg) scale(.985)';
+    const prevRef = prev;
+    setTimeout(function () { prevRef.style.cssText = ''; }, 340);
+
+    /* 新页从另一侧滑入 */
+    next.scrollTop = 0;
+    next.style.transition = 'none';
+    next.style.opacity = '0';
+    next.style.transform =
+      dir > 0 ? 'translateX(46px) rotateY(-5deg) scale(.985)'
+              : 'translateX(-46px) rotateY(5deg) scale(.985)';
+    next.classList.add('active');
+
+    void next.offsetWidth;              /* 强制重排，确保过渡触发 */
+
+    next.style.transition = '';
+    next.style.opacity = '';
+    next.style.transform = '';
+
+    cur = idx;
+    updateUI();
+  }
+
+  function next() { go(cur + 1); }
+  function prev() { go(cur - 1); }
+
+  /* ---------- 按钮 ---------- */
+  prevBtn.addEventListener('click', prev);
+  nextBtn.addEventListener('click', next);
+
+  /* ---------- 键盘 ---------- */
+  document.addEventListener('keydown', function (e) {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    switch (e.key) {
+      case 'ArrowRight':
+      case 'PageDown':
+        e.preventDefault(); next(); break;
+      case 'ArrowLeft':
+      case 'PageUp':
+        e.preventDefault(); prev(); break;
+      case 'Home':
+        e.preventDefault(); go(0); break;
+      case 'End':
+        e.preventDefault(); go(pages.length - 1); break;
+    }
+  });
+
+  /* ---------- 触摸滑动 ---------- */
+  let sx = 0, sy = 0, tracking = false;
+  book.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+
+  book.addEventListener('touchend', function (e) {
+    if (!tracking) return;
+    tracking = false;
+    const t  = e.changedTouches[0];
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      if (dx < 0) next(); else prev();
+    }
+  }, { passive: true });
+
+  /* ---------- 移动端目录抽屉 ---------- */
+  function openToc() {
+    toc.classList.add('open');
+    overlay.classList.add('show');
+  }
+  function closeToc() {
+    toc.classList.remove('open');
+    overlay.classList.remove('show');
+  }
+  tocToggle.addEventListener('click', function () {
+    toc.classList.contains('open') ? closeToc() : openToc();
+  });
+  overlay.addEventListener('click', closeToc);
+
+  /* ---------- 初始化 ---------- */
+  let startPage = 0;
+  try {
+    const saved = parseInt(localStorage.getItem(STORAGE_KEY), 10);
+    if (!isNaN(saved) && saved >= 0 && saved < pages.length) startPage = saved;
+  } catch (e) {}
+
+  go(startPage);
+})();
+</script>
+</body>
+</html>

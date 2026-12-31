@@ -1,0 +1,2423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cellular — Agar-style Game</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#0d1017; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action:none; }
+  #game { display:block; width:100%; height:100%; cursor: crosshair; }
+  #overlay, #startOverlay {
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:rgba(8,10,16,0.78); z-index:10;
+  }
+  #overlay.hidden, #startOverlay.hidden { display:none; }
+  .panel {
+    background:#161a24; border:1px solid rgba(255,255,255,0.12);
+    border-radius:16px; padding:32px 44px; text-align:center;
+    box-shadow:0 20px 60px rgba(0,0,0,0.6);
+    animation: pop .18s ease-out;
+  }
+  @keyframes pop {
+    from { opacity:0; transform: translateY(8px) scale(0.98); }
+    to   { opacity:1; transform: none; }
+  }
+  .panel h1 { font-size:28px; color:#fff; margin-bottom:8px; letter-spacing:0.4px; }
+  .panel p { color:#9aa4b8; margin-bottom:22px; font-size:15px; line-height:1.65; }
+  .panel button {
+    background:linear-gradient(180deg,#3b82f6,#2563eb); color:#fff; border:none;
+    padding:12px 34px; font-size:16px; font-weight:600; border-radius:10px; cursor:pointer;
+    transition: transform .08s ease, filter .15s ease;
+  }
+  .panel button:hover { filter:brightness(1.12); }
+  .panel button:active { transform:scale(0.97); }
+  #startOverlay .panel button { padding:14px 52px; font-size:17px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="startOverlay">
+  <div class="panel">
+    <h1>Cellular</h1>
+    <p>吞噬食物与对手，成为最大的细胞<br>鼠标移动 · 空格分裂 · W 吐球</p>
+    <button id="startBtn">开始游戏</button>
+  </div>
+</div>
+
+<div id="overlay" class="hidden">
+  <div class="panel">
+    <h1>You were eaten</h1>
+    <p id="deathInfo">Final mass: 0</p>
+    <button id="respawnBtn">Respawn</button>
+  </div>
+</div>
+
+<!-- 配置与启发式 AI 均已内嵌（原外部 config.js / model.js 可选覆盖未随包分发） -->
+
+<script>
+(function () {
+'use strict';
+
+/* ============================================================
+   CONFIG (内嵌默认 + 可选外部覆盖)
+   ============================================================ */
+const DEFAULT_CONFIG = {
+  world:       { size: 6000, grid: 250 },
+  mass:        { start: 24, min: 24, maxCells: 16, splitMin: 36, ejectMin: 40, ejectLoss: 18, ejectMass: 13 },
+  speed:       { base: 330, exponent: -0.30, minMass: 8 },
+  spring:      { k0: 120, decay: 0.36, min: 0.5 },
+  merge:       { cooldown: 1.0 },
+  food:        { target: 900, massMin: 1, massMax: 2 },
+  virus:       { mass: 100, radius: 40, target: 24, popMass: 192 },
+  players:     { aiCount: 14, respawnDelayAI: 2.0 },
+  observation: { size: 78, selfCellCount: 8, foodNearest: 5, threatNearest: 3,
+                 preyNearest: 3, virusNearest: 2, maxDistance: 800 },
+  network:     { type: 'gru', inputSize: 78, hiddenSize: 64, outputSize: 4 },
+  action:      { size: 4, moveScale: 800, splitThreshold: 0.6, ejectThreshold: 0.6 }
+};
+
+function deepMerge(t, s) {
+  const r = Object.assign({}, t);
+  for (const k in s) {
+    if (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k])) {
+      r[k] = deepMerge(t[k] || {}, s[k]);
+    } else {
+      r[k] = s[k];
+    }
+  }
+  return r;
+}
+
+const CFG = deepMerge(DEFAULT_CONFIG, window.__CELLULAR_CONFIG__ || {});
+
+/* ============================================================
+   CONSTANTS (全部从 CFG 读取)
+   ============================================================ */
+const TAU = Math.PI * 2;
+
+const WORLD          = CFG.world.size;
+const GRID           = CFG.world.grid;
+const GC             = Math.ceil(WORLD / GRID);
+const GRID_N         = GC * GC;
+
+const START_MASS     = CFG.mass.start;
+const MIN_MASS       = CFG.mass.min;
+const MAX_CELLS      = CFG.mass.maxCells;
+const SPLIT_MIN_MASS = CFG.mass.splitMin;
+const EJECT_MIN_MASS = CFG.mass.ejectMin;
+const EJECT_LOSS     = CFG.mass.ejectLoss;
+const EJECT_MASS     = CFG.mass.ejectMass;
+
+const SPEED_BASE     = CFG.speed.base;
+const SPEED_EXP      = CFG.speed.exponent;
+const SPEED_MIN_MASS = CFG.speed.minMass;
+
+const SPRING_K0      = CFG.spring.k0;
+const SPRING_DECAY   = CFG.spring.decay;
+const SPRING_MIN     = CFG.spring.min;
+const MERGE_CD       = CFG.merge.cooldown;
+
+const FOOD_TARGET    = CFG.food.target;
+const FOOD_MASS_MIN  = CFG.food.massMin;
+const FOOD_MASS_MAX  = CFG.food.massMax;
+
+const VIRUS_MASS     = CFG.virus.mass;
+const VIRUS_RADIUS   = CFG.virus.radius;
+const VIRUS_TARGET   = CFG.virus.target;
+const VIRUS_POP_MASS = CFG.virus.popMass;
+
+const AI_COUNT       = CFG.players.aiCount;
+const RESPAWN_DELAY  = CFG.players.respawnDelayAI;
+
+const OBS_SIZE       = CFG.observation.size;
+const GRU_HIDDEN     = CFG.network.hiddenSize;
+const ACTION_SIZE    = CFG.action.size;
+const MOVE_SCALE     = CFG.action.moveScale;
+const SPLIT_THRESHOLD = CFG.action.splitThreshold;
+const EJECT_THRESHOLD = CFG.action.ejectThreshold;
+
+const gxOf = x => x < 0 ? 0 : (x >= WORLD ? GC - 1 : (x / GRID) | 0);
+const gyOf = y => y < 0 ? 0 : (y >= WORLD ? GC - 1 : (y / GRID) | 0);
+
+const speedOf = m => SPEED_BASE * Math.pow(Math.max(m, SPEED_MIN_MASS) / START_MASS, SPEED_EXP);
+
+/* ============================================================
+   DOM
+   ============================================================ */
+const canvas        = document.getElementById('game');
+const ctx           = canvas.getContext('2d', { alpha: false });
+const overlayEl     = document.getElementById('overlay');
+const deathInfo     = document.getElementById('deathInfo');
+const respawnBtn    = document.getElementById('respawnBtn');
+const startOverlayEl= document.getElementById('startOverlay');
+const startBtn      = document.getElementById('startBtn');
+
+let W = 1, H = 1, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width  = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ============================================================
+   ENTITIES
+   ============================================================ */
+class Cell {
+  constructor(owner, x, y, mass) {
+    this.owner = owner;
+    this.x = x; this.y = y;
+    this.mass = mass;
+    this.vx = 0; this.vy = 0;
+    this.prevX = x; this.prevY = y;
+    this.springK = 0;
+    this.mergeCd = 0;
+    this.dead = false;
+  }
+  get r() { return 4 * Math.sqrt(this.mass); }
+}
+
+class Player {
+  constructor(id, name, hue, isAI) {
+    this.id = id;
+    this.name = name;
+    this.hue = hue;
+    this.isAI = isAI;
+    this.cells = [];
+    this.target = { x: WORLD / 2, y: WORLD / 2 };
+    this.dead = false;
+    this.respawnAt = 0;
+    this.bestMass = 0;
+    this.aiTimer = Math.random() * 0.25;
+    this.splitCd = 0;
+    this.ejectCd = 0;
+    this.wanderX = WORLD / 2;
+    this.wanderY = WORLD / 2;
+    // AI 扩展字段
+    this.brain  = null;   // GRU 实例（神经模式时）
+    this.genome = null;   // 原始权重备份
+  }
+  get mass() {
+    let m = 0;
+    for (let i = 0; i < this.cells.length; i++) m += this.cells[i].mass;
+    return m;
+  }
+  get alive() { return this.cells.length > 0; }
+}
+
+/* ============================================================
+   GRU NETWORK (推理)
+   ============================================================ */
+class GRU {
+  constructor(inputSize, hiddenSize, outputSize) {
+    this.I = inputSize;
+    this.H = hiddenSize;
+    this.O = outputSize;
+    this.h = new Float32Array(hiddenSize);
+
+    this.Wz = new Float32Array(hiddenSize * inputSize);
+    this.Uz = new Float32Array(hiddenSize * hiddenSize);
+    this.bz = new Float32Array(hiddenSize);
+    this.Wr = new Float32Array(hiddenSize * inputSize);
+    this.Ur = new Float32Array(hiddenSize * hiddenSize);
+    this.br = new Float32Array(hiddenSize);
+    this.Wh = new Float32Array(hiddenSize * inputSize);
+    this.Uh = new Float32Array(hiddenSize * hiddenSize);
+    this.bh = new Float32Array(hiddenSize);
+    this.Wo = new Float32Array(outputSize * hiddenSize);
+    this.bo = new Float32Array(outputSize);
+
+    // 复用缓冲
+    this._z  = new Float32Array(hiddenSize);
+    this._r  = new Float32Array(hiddenSize);
+    this._hh = new Float32Array(hiddenSize);
+    this._y  = new Float32Array(outputSize);
+    this._out = new Float32Array(outputSize);
+  }
+
+  reset() { this.h.fill(0); }
+
+  setParams(p) {
+    if (p.Wz) this.Wz.set(p.Wz);
+    if (p.Uz) this.Uz.set(p.Uz);
+    if (p.bz) this.bz.set(p.bz);
+    if (p.Wr) this.Wr.set(p.Wr);
+    if (p.Ur) this.Ur.set(p.Ur);
+    if (p.br) this.br.set(p.br);
+    if (p.Wh) this.Wh.set(p.Wh);
+    if (p.Uh) this.Uh.set(p.Uh);
+    if (p.bh) this.bh.set(p.bh);
+    if (p.Wo) this.Wo.set(p.Wo);
+    if (p.bo) this.bo.set(p.bo);
+  }
+
+  forward(x) {
+    const I = this.I, H = this.H, O = this.O;
+    const h = this.h;
+    const z = this._z, r = this._r, hh = this._hh;
+
+    for (let i = 0; i < H; i++) {
+      let sz = this.bz[i], sr = this.br[i], sh = this.bh[i];
+      const wi = i * I, ui = i * H;
+      for (let j = 0; j < I; j++) {
+        const xj = x[j];
+        sz += this.Wz[wi + j] * xj;
+        sr += this.Wr[wi + j] * xj;
+        sh += this.Wh[wi + j] * xj;
+      }
+      for (let j = 0; j < H; j++) {
+        const hj = h[j];
+        sz += this.Uz[ui + j] * hj;
+        sr += this.Ur[ui + j] * hj;
+      }
+      z[i] = 1 / (1 + Math.exp(-sz));
+      r[i] = 1 / (1 + Math.exp(-sr));
+      // h~ 需要 r ⊙ h
+      let sum = this.bh[i];
+      for (let j = 0; j < I; j++) sum += this.Wh[wi + j] * x[j];
+      for (let j = 0; j < H; j++) sum += this.Uh[ui + j] * (r[j] * h[j]);
+      hh[i] = Math.tanh(sum);
+    }
+    for (let i = 0; i < H; i++) h[i] = (1 - z[i]) * h[i] + z[i] * hh[i];
+
+    const y = this._y, out = this._out;
+    for (let i = 0; i < O; i++) {
+      let sum = this.bo[i];
+      const wi = i * H;
+      for (let j = 0; j < H; j++) sum += this.Wo[wi + j] * h[j];
+      y[i] = sum;
+    }
+    out[0] = Math.tanh(y[0]);
+    out[1] = Math.tanh(y[1]);
+    out[2] = 1 / (1 + Math.exp(-y[2]));
+    out[3] = 1 / (1 + Math.exp(-y[3]));
+    return out;
+  }
+}
+
+/* ============================================================
+   STATE
+   ============================================================ */
+const players = [];
+let human = null;
+
+let foods = [], ejected = [], viruses = [];
+
+const foodBuckets = [];
+const cellBuckets = [];
+for (let i = 0; i < GRID_N; i++) { foodBuckets.push([]); cellBuckets.push([]); }
+
+let _obsDt = 1 / 60;
+let camX = WORLD / 2, camY = WORLD / 2;
+let scale = 1.1, targetScale = 1.1;
+const mouse = { x: 0, y: 0 };
+let time = 0;
+let started = false;
+
+let aiMode = 'auto';   // 'heuristic' | 'neural' | 'auto'
+
+const keys = Object.create(null);
+
+/* ============================================================
+   SPAWNING
+   ============================================================ */
+function spawnFood() {
+  const mass = FOOD_MASS_MIN + Math.random() * (FOOD_MASS_MAX - FOOD_MASS_MIN);
+  const t = (mass - FOOD_MASS_MIN) / (FOOD_MASS_MAX - FOOD_MASS_MIN);
+  const hue = (Math.random() * 360) | 0;
+  const light = 54 + t * 14;
+  foods.push({
+    x: Math.random() * WORLD, y: Math.random() * WORLD,
+    mass, r: 4 * Math.sqrt(mass),
+    color: 'hsl(' + hue + ',85%,' + light.toFixed(1) + '%)',
+    dead: false
+  });
+}
+
+function spawnVirus() {
+  viruses.push({
+    x: 120 + Math.random() * (WORLD - 240),
+    y: 120 + Math.random() * (WORLD - 240),
+    mass: VIRUS_MASS, dead: false
+  });
+}
+
+function spawnPlayer(p) {
+  p.dead = false;
+  p.cells = [];
+  p.bestMass = 0;
+  p.splitCd = 0;
+  p.ejectCd = 0;
+
+  // 重置神经网络隐藏状态
+  if (p.brain) p.brain.reset();
+
+  let x = WORLD / 2, y = WORLD / 2, ok = false;
+  for (let t = 0; t < 40 && !ok; t++) {
+    x = 260 + Math.random() * (WORLD - 520);
+    y = 260 + Math.random() * (WORLD - 520);
+    ok = true;
+    for (let i = 0; i < players.length && ok; i++) {
+      const o = players[i];
+      if (o === p) continue;
+      for (let j = 0; j < o.cells.length; j++) {
+        const c = o.cells[j];
+        if (c.mass > START_MASS * 1.6) {
+          const dx = c.x - x, dy = c.y - y;
+          if (dx * dx + dy * dy < 550 * 550) { ok = false; break; }
+        }
+      }
+    }
+  }
+
+  const c = new Cell(p, x, y, START_MASS);
+  p.cells.push(c);
+  p.target.x = x; p.target.y = y;
+  p.wanderX = x; p.wanderY = y;
+
+  if (p === human) {
+    camX = x; camY = y; scale = 1.1; targetScale = 1.1;
+  }
+}
+
+/* ============================================================
+   CELL BOOKKEEPING
+   ============================================================ */
+function killCell(c) {
+  if (c.dead) return;
+  c.dead = true;
+  const arr = c.owner.cells;
+  const i = arr.indexOf(c);
+  if (i !== -1) arr.splice(i, 1);
+}
+
+function mergeCells(a, b) {
+  const total = a.mass + b.mass;
+  a.x = (a.x * a.mass + b.x * b.mass) / total;
+  a.y = (a.y * a.mass + b.y * b.mass) / total;
+  a.vx = (a.vx + b.vx) * 0.5;
+  a.vy = (a.vy + b.vy) * 0.5;
+  a.mass = total;
+  a.springK = 0;
+  a.mergeCd = 0;
+  killCell(b);
+}
+
+/* ============================================================
+   ACTIONS
+   ============================================================ */
+function splitPlayer(p) {
+  const current = p.cells.slice();
+  const newCells = [];
+  for (let i = 0; i < current.length; i++) {
+    if (p.cells.length + newCells.length >= MAX_CELLS) break;
+    const c = current[i];
+    if (c.dead || c.mass < SPLIT_MIN_MASS) continue;
+
+    const half = c.mass / 2;
+    c.mass = half;
+    c.springK = SPRING_K0;
+    c.mergeCd = MERGE_CD;
+
+    const dx = p.target.x - c.x, dy = p.target.y - c.y;
+    const dd = Math.hypot(dx, dy);
+    let ux, uy;
+    if (dd < c.r * 0.5) {
+      const ang = Math.random() * TAU; ux = Math.cos(ang); uy = Math.sin(ang);
+    } else { ux = dx / dd; uy = dy / dd; }
+
+    const off = Math.max(1, c.r * 0.35);
+    const nc = new Cell(p, c.x + ux * off, c.y + uy * off, half);
+    nc.vx = ux * 780;
+    nc.vy = uy * 780;
+    nc.springK = SPRING_K0;
+    nc.mergeCd = MERGE_CD;
+    newCells.push(nc);
+  }
+  for (let i = 0; i < newCells.length; i++) p.cells.push(newCells[i]);
+  return newCells.length > 0;
+}
+
+function ejectMass(p) {
+  const made = [];
+  for (let i = 0; i < p.cells.length; i++) {
+    const c = p.cells[i];
+    if (c.mass < EJECT_MIN_MASS) continue;
+
+    const dx = p.target.x - c.x, dy = p.target.y - c.y;
+    const d = Math.hypot(dx, dy);
+    let ux, uy;
+    if (d > 0.5) { ux = dx / d; uy = dy / d; }
+    else { const a = Math.random() * TAU; ux = Math.cos(a); uy = Math.sin(a); }
+
+    const oldR = c.r;
+    c.mass -= EJECT_LOSS;
+    const er = 4 * Math.sqrt(EJECT_MASS);
+    const dist = oldR + er + 3;
+
+    made.push({
+      x: c.x + ux * dist, y: c.y + uy * dist,
+      vx: ux * 640, vy: uy * 640,
+      mass: EJECT_MASS, hue: p.hue, life: 0, dead: false
+    });
+  }
+  for (let i = 0; i < made.length; i++) ejected.push(made[i]);
+}
+
+function popCell(c) {
+  const p = c.owner;
+  const room = MAX_CELLS - p.cells.length;
+  if (room <= 0) return false;
+
+  let n = Math.min(room, 8);
+  while (n > 0 && c.mass / (n + 1) < 28) n--;
+  if (n <= 0) return false;
+
+  const pieceMass = c.mass / (n + 1);
+  c.mass = pieceMass;
+  c.springK = SPRING_K0;
+  c.mergeCd = MERGE_CD;
+
+  const baseAng = Math.random() * TAU;
+  for (let i = 0; i < n; i++) {
+    const ang = baseAng + (i / n) * TAU + (Math.random() - 0.5) * 0.5;
+    const nc = new Cell(p, c.x, c.y, pieceMass);
+    nc.vx = Math.cos(ang) * (450 + Math.random() * 200);
+    nc.vy = Math.sin(ang) * (450 + Math.random() * 200);
+    nc.springK = SPRING_K0;
+    nc.mergeCd = MERGE_CD;
+    p.cells.push(nc);
+  }
+  return true;
+}
+
+function burstCellIntoFood(c) {
+  const mass = c.mass;
+  const n = Math.max(8, Math.min(40, Math.round(mass / 8)));
+  const fm = mass / n;
+  const hue = c.owner.hue;
+  const cx = c.x, cy = c.y;
+  const startR = c.r * 0.5;
+  const baseAng = Math.random() * TAU;
+  const ivx = c.vx, ivy = c.vy;
+
+  for (let i = 0; i < n; i++) {
+    const ang = baseAng + (i / n) * TAU + (Math.random() - 0.5) * 0.6;
+    const spd = 220 + Math.random() * 260;
+    ejected.push({
+      x: cx + Math.cos(ang) * startR,
+      y: cy + Math.sin(ang) * startR,
+      vx: ivx + Math.cos(ang) * spd,
+      vy: ivy + Math.sin(ang) * spd,
+      mass: fm, hue, life: 0, dead: false
+    });
+  }
+  killCell(c);
+}
+
+/* ============================================================
+   SPATIAL GRID
+   ============================================================ */
+function buildGrid() {
+  for (let i = 0; i < GRID_N; i++) {
+    foodBuckets[i].length = 0;
+    cellBuckets[i].length = 0;
+  }
+  for (let i = 0; i < foods.length; i++) {
+    const f = foods[i];
+    foodBuckets[gyOf(f.y) * GC + gxOf(f.x)].push(f);
+  }
+  for (let i = 0; i < players.length; i++) {
+    const cells = players[i].cells;
+    for (let j = 0; j < cells.length; j++) {
+      const c = cells[j];
+      cellBuckets[gyOf(c.y) * GC + gxOf(c.x)].push(c);
+    }
+  }
+}
+
+/* ============================================================
+   观测编码 (78 维)
+   ============================================================ */
+const _obsBuf = new Float32Array(OBS_SIZE);
+const _mainPick = { main: null, totalMass: 0, minMass: Infinity, maxMass: 0 };
+const _nearCells = [];
+const _nearFoods = [];
+const _nearVirus = [];
+
+function _pickMain(p) {
+  let main = null, total = 0, minM = Infinity, maxM = 0;
+  for (let i = 0; i < p.cells.length; i++) {
+    const c = p.cells[i];
+    total += c.mass;
+    if (c.mass > maxM) { maxM = c.mass; main = c; }
+    if (c.mass < minM) minM = c.mass;
+  }
+  _mainPick.main = main;
+  _mainPick.totalMass = total;
+  _mainPick.minMass = minM;
+  _mainPick.maxMass = maxM;
+  return main;
+}
+
+function _findNearestCells(main, p, predicate, maxDist, maxCount) {
+  _nearCells.length = 0;
+  const maxD2 = maxDist * maxDist;
+  const gi = gxOf(main.x), gj = gyOf(main.y);
+  const range = Math.ceil(maxDist / GRID);
+  const i0 = Math.max(0, gi - range), i1 = Math.min(GC - 1, gi + range);
+  const j0 = Math.max(0, gj - range), j1 = Math.min(GC - 1, gj + range);
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const bucket = cellBuckets[j * GC + i];
+      for (let k = 0; k < bucket.length; k++) {
+        const c = bucket[k];
+        if (c.owner === p) continue;
+        if (!predicate(c, main)) continue;
+        const dx = c.x - main.x, dy = c.y - main.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxD2) continue;
+        _nearCells.push({ c, dx, dy, d2 });
+      }
+    }
+  }
+  _nearCells.sort((a, b) => a.d2 - b.d2);
+  if (_nearCells.length > maxCount) _nearCells.length = maxCount;
+  return _nearCells;
+}
+
+function _findNearestFoods(main, maxDist, maxCount) {
+  _nearFoods.length = 0;
+  const maxD2 = maxDist * maxDist;
+  const gi = gxOf(main.x), gj = gyOf(main.y);
+  const range = Math.ceil(maxDist / GRID);
+  const i0 = Math.max(0, gi - range), i1 = Math.min(GC - 1, gi + range);
+  const j0 = Math.max(0, gj - range), j1 = Math.min(GC - 1, gj + range);
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const bucket = foodBuckets[j * GC + i];
+      for (let k = 0; k < bucket.length; k++) {
+        const f = bucket[k];
+        const dx = f.x - main.x, dy = f.y - main.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxD2) continue;
+        _nearFoods.push({ f, dx, dy, d2 });
+      }
+    }
+  }
+  _nearFoods.sort((a, b) => a.d2 - b.d2);
+  if (_nearFoods.length > maxCount) _nearFoods.length = maxCount;
+  return _nearFoods;
+}
+
+function _findNearestViruses(main, maxDist, maxCount) {
+  _nearVirus.length = 0;
+  const maxD2 = maxDist * maxDist;
+  for (let i = 0; i < viruses.length; i++) {
+    const v = viruses[i];
+    if (v.dead) continue;
+    const dx = v.x - main.x, dy = v.y - main.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > maxD2) continue;
+    _nearVirus.push({ v, dx, dy, d2 });
+  }
+  _nearVirus.sort((a, b) => a.d2 - b.d2);
+  if (_nearVirus.length > maxCount) _nearVirus.length = maxCount;
+  return _nearVirus;
+}
+
+function encodeObservation(p) {
+  const obs = _obsBuf;
+  obs.fill(0);
+  if (p.cells.length === 0) return obs;
+
+  const main = _pickMain(p);
+  const maxD = CFG.observation.maxDistance;
+  let idx = 0;
+
+  // ---- 自身 (15) ----
+  obs[idx++] = main.x / WORLD * 2 - 1;
+  obs[idx++] = main.y / WORLD * 2 - 1;
+  obs[idx++] = Math.min(1, _mainPick.totalMass / 1000);
+  obs[idx++] = speedOf(_mainPick.minMass) / SPEED_BASE;
+  obs[idx++] = p.cells.length / MAX_CELLS;
+  const vxActual = (main.x - main.prevX) / _obsDt;
+  const vyActual = (main.y - main.prevY) / _obsDt;
+  obs[idx++] = Math.max(-1, Math.min(1, vxActual / 500));
+  obs[idx++] = Math.max(-1, Math.min(1, vyActual / 500));
+
+  // 前 8 个质量（降序）
+  const masses = [];
+  for (let i = 0; i < p.cells.length; i++) masses.push(p.cells[i].mass);
+  masses.sort((a, b) => b - a);
+  for (let i = 0; i < 8; i++) {
+    obs[idx++] = i < masses.length ? Math.min(1, masses[i] / 1000) : 0;
+  }
+
+  // ---- 边界 (4) ----
+  obs[idx++] = main.y / WORLD * 2 - 1;
+  obs[idx++] = (WORLD - main.y) / WORLD * 2 - 1;
+  obs[idx++] = main.x / WORLD * 2 - 1;
+  obs[idx++] = (WORLD - main.x) / WORLD * 2 - 1;
+
+  // ---- 最近 5 食物 (15) ----
+  const foodsNear = _findNearestFoods(main, maxD, CFG.observation.foodNearest);
+  for (let i = 0; i < 5; i++) {
+    const o = foodsNear[i];
+    if (o) {
+      obs[idx++] = Math.max(-1, Math.min(1, o.dx / maxD));
+      obs[idx++] = Math.max(-1, Math.min(1, o.dy / maxD));
+      obs[idx++] = Math.min(1, Math.sqrt(o.d2) / maxD);
+    } else { idx += 3; }
+  }
+
+  // ---- 最近 3 威胁 (18) ----
+  const myM = main.mass;
+  const threats = _findNearestCells(main, p,
+    (c, m) => c.mass > m.mass * 1.15 && c.mass > MIN_MASS, maxD, CFG.observation.threatNearest);
+  for (let i = 0; i < 3; i++) {
+    const o = threats[i];
+    if (o) {
+      obs[idx++] = Math.max(-1, Math.min(1, o.dx / maxD));
+      obs[idx++] = Math.max(-1, Math.min(1, o.dy / maxD));
+      obs[idx++] = Math.min(1, Math.sqrt(o.d2) / maxD);
+      obs[idx++] = Math.max(-1, Math.min(1, o.c.vx / 500));
+      obs[idx++] = Math.max(-1, Math.min(1, o.c.vy / 500));
+      obs[idx++] = o.c.owner.cells.length / MAX_CELLS;
+    } else { idx += 6; }
+  }
+
+  // ---- 最近 3 猎物 (18) ----
+  const preys = _findNearestCells(main, p,
+    (c, m) => c.mass < m.mass / 1.15 && c.mass > MIN_MASS, maxD, CFG.observation.preyNearest);
+  for (let i = 0; i < 3; i++) {
+    const o = preys[i];
+    if (o) {
+      obs[idx++] = Math.max(-1, Math.min(1, o.dx / maxD));
+      obs[idx++] = Math.max(-1, Math.min(1, o.dy / maxD));
+      obs[idx++] = Math.min(1, Math.sqrt(o.d2) / maxD);
+      obs[idx++] = Math.max(-1, Math.min(1, o.c.vx / 500));
+      obs[idx++] = Math.max(-1, Math.min(1, o.c.vy / 500));
+      obs[idx++] = o.c.owner.cells.length / MAX_CELLS;
+    } else { idx += 6; }
+  }
+
+  // ---- 最近 2 病毒 (6) ----
+  const vs = _findNearestViruses(main, maxD, CFG.observation.virusNearest);
+  for (let i = 0; i < 2; i++) {
+    const o = vs[i];
+    if (o) {
+      obs[idx++] = Math.max(-1, Math.min(1, o.dx / maxD));
+      obs[idx++] = Math.max(-1, Math.min(1, o.dy / maxD));
+      obs[idx++] = Math.min(1, Math.sqrt(o.d2) / maxD);
+    } else { idx += 3; }
+  }
+
+  // ---- 冷却 (2) ----
+  obs[idx++] = Math.min(1, Math.max(0, p.splitCd / 2));
+  obs[idx++] = Math.min(1, Math.max(0, p.ejectCd / 2));
+
+  return obs;
+}
+
+/* ============================================================ */
+/* 启发式力场参数                                                */
+/* ============================================================ */
+const HEUR = {
+  // 边界
+  EDGE_RANGE:       300,
+  EDGE_DEADZONE:    100,
+  EDGE_FORCE:       800,
+  CORNER_BOOST:     1.8,
+  CORNER_INFLUENCE: 500,
+  EDGE_CENTER_PULL: 400,     // ★ 角落朝中心保底拉力
+  FOOD_CENTER_W_MIN: 0.01,    // AI 在中心时的权重（几乎不偏）
+  FOOD_CENTER_W_MAX: 0.35,    // AI 在边缘时的权重（强烈偏中心）
+  FOOD_NEAR_RADIUS:    600,   // ★ 搜索食物的半径
+
+  // 猎物
+  PREY_EDGE_DAMP:  0.15,
+  PREY_RANGE:       700,
+  PREY_FORCE:       400,
+  PREY_MIN_DIST:    300,
+
+  // 威胁
+  THREAT_RANGE:     800,
+  THREAT_FORCE:    1500,
+  THREAT_COS_LO:    0.3,
+  THREAT_MIN_SCALE: 0.2,
+
+  // 中性
+  NEUTRAL_RANGE:    260,
+  NEUTRAL_FORCE:    350,
+
+  // 病毒
+  VIRUS_RANGE:      400,
+  VIRUS_FORCE:      900,
+  VIRUS_DANGER:      60,
+  VIRUS_TANGENT_W:  0.75,
+  VIRUS_SAFE_EXTRA:  10,
+
+  // 目标
+  STRIDE:           600,
+  TARGET_SMOOTH:   0.30,
+
+  // ★ 虚拟圆弧逃生
+  ESCAPE_COS_A:     0.5,
+  ESCAPE_THREAT_D:  400,
+  ESCAPE_CORNER_D:  400,
+  ESCAPE_TANGENT:  1000,
+  ESCAPE_STEP:      100,
+  ESCAPE_SYM_TOL:    30,
+};
+
+/* ============================================================ */
+/* ★ 线段与圆相交检测                                              */
+/* 返回 true 表示 main→(bx,by) 的线段穿过以 (cx,cy) 为心半径 r 的圆 */
+/* ============================================================ */
+function segmentHitsCircle(ax, ay, bx, by, cx, cy, r) {
+  const dx = bx - ax, dy = by - ay;
+  const fx = ax - cx, fy = ay - cy;
+  const a = dx * dx + dy * dy;
+  if (a < 1e-6) return (fx * fx + fy * fy) < r * r;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - r * r;
+  let disc = b * b - 4 * a * c;
+  if (disc < 0) return false;
+  disc = Math.sqrt(disc);
+  const t1 = (-b - disc) / (2 * a);
+  const t2 = (-b + disc) / (2 * a);
+  return t2 >= 0 && t1 <= 1;
+}
+
+/* ============================================================ */
+/* 方向性边界衰减                                                */
+/* ============================================================ */
+function computeEdgeDamp(preys) {
+  const D = HEUR.EDGE_RANGE;
+  const MIN_DAMP = HEUR.PREY_EDGE_DAMP;
+  let dl = 1.0, dr = 1.0, dt = 1.0, db = 1.0;
+
+  for (let i = 0; i < preys.length; i++) {
+    const p = preys[i];
+    if (p.x < D) {
+      const t = p.x / D;
+      dl = Math.min(dl, MIN_DAMP + (1 - MIN_DAMP) * t);
+    }
+    if (p.x > WORLD - D) {
+      const t = (WORLD - p.x) / D;
+      dr = Math.min(dr, MIN_DAMP + (1 - MIN_DAMP) * t);
+    }
+    if (p.y < D) {
+      const t = p.y / D;
+      dt = Math.min(dt, MIN_DAMP + (1 - MIN_DAMP) * t);
+    }
+    if (p.y > WORLD - D) {
+      const t = (WORLD - p.y) / D;
+      db = Math.min(db, MIN_DAMP + (1 - MIN_DAMP) * t);
+    }
+  }
+  return { dl, dr, dt, db };
+}
+
+/* ============================================================ */
+/* 找最近角落                                                    */
+/* ============================================================ */
+function findNearestCorner(main) {
+  const corners = [[0,0],[WORLD,0],[0,WORLD],[WORLD,WORLD]];
+  let minD2 = 1e18, bestX = 0, bestY = 0;
+  for (let i = 0; i < 4; i++) {
+    const cx = corners[i][0], cy = corners[i][1];
+    const dx = cx - main.x, dy = cy - main.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < minD2) { minD2 = d2; bestX = cx; bestY = cy; }
+  }
+  const d = Math.sqrt(minD2);
+  if (d > HEUR.CORNER_INFLUENCE) return null;
+  return { x: bestX, y: bestY, d };
+}
+
+/* ============================================================ */
+/* 合力计算                                                      */
+/* ============================================================ */
+function computeHeuristicForce(main, threats, preys, neutrals, nearViruses, refTarget) {
+  let fx = 0, fy = 0;
+
+  /* ---------- 1. 边界斥力（全程平滑 + 角落加权 + 中央拉力）---------- */
+  let inFoodChase = false;
+  if (threats.length === 0 && refTarget && !refTarget.owner) {
+    // refTarget 是食物（没有 owner 属性），且没有威胁
+    inFoodChase = true;
+  }
+
+  const R  = HEUR.EDGE_RANGE;
+  const DZ = HEUR.EDGE_DEADZONE;
+  const F  = HEUR.EDGE_FORCE;
+  const damp = computeEdgeDamp(preys);
+
+  function edgeFactor(dist) {
+    if (dist >= R) return 0;
+    if (dist <= DZ) return 1;
+    const t = (R - dist) / (R - DZ);
+    return t * t;
+  }
+
+  // ★ 检测附近靠边的食物，衰减对应方向的边界力
+  let foodDampL = 1.0, foodDampR = 1.0, foodDampT = 1.0, foodDampB = 1.0;
+  const FOOD_EDGE_SCAN = HEUR.FOOD_EDGE_SCAN;
+  const FOOD_DAMP = HEUR.FOOD_EDGE_DAMP;
+  const gi_ = gxOf(main.x), gj_ = gyOf(main.y);
+  const j0_ = Math.max(0, gj_ - 3), j1_ = Math.min(GC - 1, gj_ + 3);
+  const i0_ = Math.max(0, gi_ - 3), i1_ = Math.min(GC - 1, gi_ + 3);
+  for (let j = j0_; j <= j1_; j++) {
+    for (let i = i0_; i <= i1_; i++) {
+      const bucket = foodBuckets[j * GC + i];
+      for (let k = 0; k < bucket.length; k++) {
+        const f = bucket[k];
+        const fdx = f.x - main.x, fdy = f.y - main.y;
+        if (fdx * fdx + fdy * fdy > 400 * 400) continue;   // 只看附近
+        if (f.x < FOOD_EDGE_SCAN) foodDampL = Math.min(foodDampL, FOOD_DAMP);
+        if (f.x > WORLD - FOOD_EDGE_SCAN) foodDampR = Math.min(foodDampR, FOOD_DAMP);
+        if (f.y < FOOD_EDGE_SCAN) foodDampT = Math.min(foodDampT, FOOD_DAMP);
+        if (f.y > WORLD - FOOD_EDGE_SCAN) foodDampB = Math.min(foodDampB, FOOD_DAMP);
+      }
+    }
+  }
+
+  let fl = edgeFactor(main.x) * F * damp.dl * foodDampL;
+  let fr = edgeFactor(WORLD - main.x) * F * damp.dr * foodDampR;
+  let ft = edgeFactor(main.y) * F * damp.dt * foodDampT;
+  let fb = edgeFactor(WORLD - main.y) * F * damp.db * foodDampB;
+
+  const activeX = (fl > 0) || (fr > 0);
+  const activeY = (ft > 0) || (fb > 0);
+
+  if (activeX && activeY) {
+    const distX = fl > 0 ? main.x : (WORLD - main.x);
+    const distY = ft > 0 ? main.y : (WORLD - main.y);
+    const total = distX + distY + 1;
+    const wX = distX / total;
+    const wY = distY / total;
+    const BOOST = HEUR.CORNER_BOOST;
+    const boostX = 1 + (BOOST - 1) * wX;
+    const boostY = 1 + (BOOST - 1) * wY;
+    if (fl > 0) fl *= boostX;
+    if (fr > 0) fr *= boostX;
+    if (ft > 0) ft *= boostY;
+    if (fb > 0) fb *= boostY;
+
+    // ★ 中央拉力只在"有威胁"时激活（防止把追猎物的 AI 推出去）
+    let threatNearby = false;
+    for (let i = 0; i < threats.length; i++) {
+      const t = threats[i];
+      const dx = t.x - main.x, dy = t.y - main.y;
+      if (dx * dx + dy * dy < 500 * 500) { threatNearby = true; break; }
+    }
+    if (threatNearby) {
+      const cx = WORLD / 2 - main.x;
+      const cy = WORLD / 2 - main.y;
+      const cd = Math.hypot(cx, cy) || 1;
+      const CENTER_PULL = HEUR.EDGE_CENTER_PULL;
+      fx += (cx / cd) * CENTER_PULL;
+      fy += (cy / cd) * CENTER_PULL;
+    }
+  }
+  if (!inFoodChase) {
+    fx += fl - fr;
+    fy += ft - fb;
+  }
+
+  /* ---------- 2. 威胁斥力 ---------- */
+  const TR = HEUR.THREAT_RANGE;
+  const TF = HEUR.THREAT_FORCE;
+  const CL = HEUR.THREAT_COS_LO;
+  const MS = HEUR.THREAT_MIN_SCALE;
+
+  const corner = findNearestCorner(main);
+  let cux = 0, cuy = 0;
+  if (corner) {
+    const cdx = corner.x - main.x;
+    const cdy = corner.y - main.y;
+    const cd = Math.hypot(cdx, cdy) || 1;
+    cux = cdx / cd;
+    cuy = cdy / cd;
+  }
+
+  for (let i = 0; i < threats.length; i++) {
+    const t = threats[i];
+    const dx = main.x - t.x, dy = main.y - t.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > TR) continue;
+
+    let scale = 1.0;
+    if (corner) {
+      const ux = dx / d, uy = dy / d;
+      const cos = ux * cux + uy * cuy;
+      if (cos > CL) {
+        const k = (cos - CL) / (1 - CL);
+        scale = 1.0 - (1.0 - MS) * k;
+      }
+    }
+
+    const t01 = 1 - d / TR;
+    const s = t01 * t01 * TF * scale;
+    fx += (dx / d) * s;
+    fy += (dy / d) * s;
+  }
+
+  /* ---------- 3. 猎物引力 ---------- */
+  const PR = HEUR.PREY_RANGE, PF = HEUR.PREY_FORCE;
+  for (let i = 0; i < preys.length; i++) {
+    const t = preys[i];
+    const dx = t.x - main.x, dy = t.y - main.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > PR) continue;
+    const t01 = 1 - d / PR;
+    const s = t01 * t01 * PF;
+    fx += (dx / d) * s;
+    fy += (dy / d) * s;
+  }
+
+  /* ---------- 4. 中性力 ---------- */
+  const NR = HEUR.NEUTRAL_RANGE, NF = HEUR.NEUTRAL_FORCE;
+  for (let i = 0; i < neutrals.length; i++) {
+    const t = neutrals[i];
+    const dx = main.x - t.x, dy = main.y - t.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > NR) continue;
+    const t01 = 1 - d / NR;
+    const s = t01 * t01 * NF;
+    fx += (dx / d) * s;
+    fy += (dy / d) * s;
+  }
+
+  /* ---------- 5. 病毒力：路径检测 + 切向绕行 ---------- */
+  const VR = HEUR.VIRUS_RANGE, VF = HEUR.VIRUS_FORCE;
+  const VD = HEUR.VIRUS_DANGER;
+  const VTW = HEUR.VIRUS_TANGENT_W;
+  const SAFE_EXTRA = HEUR.VIRUS_SAFE_EXTRA;
+
+  let hasGoal = false, gx = 0, gy = 0;
+  if (refTarget) {
+    const ddx = refTarget.x - main.x, ddy = refTarget.y - main.y;
+    const dm = Math.hypot(ddx, ddy) || 1;
+    gx = ddx / dm; gy = ddy / dm;
+    hasGoal = true;
+  }
+
+  const dangerR = VD + 4 * Math.sqrt(main.mass);
+  const safeR   = VIRUS_RADIUS + 4 * Math.sqrt(main.mass) + SAFE_EXTRA;
+
+  for (let i = 0; i < nearViruses.length; i++) {
+    const v = nearViruses[i];
+    const dx = main.x - v.x, dy = main.y - v.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > VR) continue;
+
+    // 贴脸 → 无条件斥力（保命）
+    if (d < dangerR) {
+      const t01 = 1 - d / VR;
+      const s = t01 * t01 * VF;
+      fx += (dx / d) * s;
+      fy += (dy / d) * s;
+      continue;
+    }
+
+    // ★ 路径可达性：目标位置是否会撞到该病毒
+    let blocksPath = true;
+    if (refTarget) {
+      blocksPath = segmentHitsCircle(
+        main.x, main.y,
+        refTarget.x, refTarget.y,
+        v.x, v.y,
+        safeR
+      );
+    }
+
+    // ★ 不挡路 → 该病毒斥力归零
+    if (!blocksPath) continue;
+
+    // 挡路 → 斥力 + 切向绕行
+    const ux = dx / d, uy = dy / d;
+    let dirX = ux, dirY = uy;
+
+    if (hasGoal && d > dangerR && VR > dangerR) {
+      let tx = -uy, ty = ux;
+      if (tx * gx + ty * gy < 0) { tx = -tx; ty = -ty; }
+      const k = (d - dangerR) / (VR - dangerR);
+      const w = Math.min(VTW, k * VTW * 1.5);
+      dirX = ux * (1 - w) + tx * w;
+      dirY = uy * (1 - w) + ty * w;
+      const dm2 = Math.hypot(dirX, dirY) || 1;
+      dirX /= dm2;
+      dirY /= dm2;
+    }
+
+    const t01 = 1 - d / VR;
+    const s = t01 * t01 * VF;
+    fx += dirX * s;
+    fy += dirY * s;
+  }
+
+  return { fx, fy };
+}
+
+/* ============================================================ */
+/* 力场启发式 AI                                                 */
+/* ============================================================ */
+function aiThinkReactive(p) {
+  let main = p.cells[0];
+  for (let i = 1; i < p.cells.length; i++) {
+    if (p.cells[i].mass > main.mass) main = p.cells[i];
+  }
+  if (!main) return;
+
+  const myMass = main.mass;
+
+  // ---- 收集目标 ----
+  const threats = [], preys = [], neutrals = [], nearViruses = [];
+
+  for (let i = 0; i < players.length; i++) {
+    const p2 = players[i];
+    if (p2 === p) continue;
+    for (let j = 0; j < p2.cells.length; j++) {
+      const c = p2.cells[j];
+      const dx = c.x - main.x, dy = c.y - main.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > 1100) continue;
+      if (c.mass > myMass * 1.15) threats.push(c);
+      else if (myMass > c.mass * 1.25) preys.push(c);
+      else neutrals.push(c);
+    }
+  }
+
+  if (myMass > VIRUS_POP_MASS) {
+    for (let i = 0; i < viruses.length; i++) {
+      const v = viruses[i];
+      if (v.dead) continue;
+      const dx = v.x - main.x, dy = v.y - main.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < HEUR.VIRUS_RANGE) nearViruses.push(v);
+    }
+  }
+
+  // ---- 参考目标 ----
+  let refTarget = null;
+  if (preys.length > 0) {
+    let closest = preys[0], closestD = 1e9;
+    for (let i = 0; i < preys.length; i++) {
+      const pr = preys[i];
+      const d = Math.hypot(pr.x - main.x, pr.y - main.y);
+      if (d < closestD) { closestD = d; closest = pr; }
+    }
+    refTarget = closest;
+  } else {
+    let bestF = null, bestScore = 1e18;
+    const gi = gxOf(main.x), gj = gyOf(main.y);
+    const j0 = Math.max(0, gj - 4), j1 = Math.min(GC - 1, gj + 4);
+    const i0 = Math.max(0, gi - 4), i1 = Math.min(GC - 1, gi + 4);
+    const cxWorld = WORLD / 2, cyWorld = WORLD / 2;
+
+    // ★ 动态权重：AI 离中心越远，越偏好中心食物
+    const aiDist = Math.hypot(main.x - cxWorld, main.y - cyWorld);
+    const edgeRatio = Math.min(1, aiDist / (WORLD / 2));
+    const CW = HEUR.FOOD_CENTER_W_MIN +
+               (HEUR.FOOD_CENTER_W_MAX - HEUR.FOOD_CENTER_W_MIN) * edgeRatio;
+
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const bucket = foodBuckets[j * GC + i];
+        for (let k = 0; k < bucket.length; k++) {
+          const f = bucket[k];
+          const dx = f.x - main.x, dy = f.y - main.y;
+          const dd = dx * dx + dy * dy;
+          const distToCenter = Math.hypot(f.x - cxWorld, f.y - cyWorld);
+          const score = dd + CW * distToCenter;
+          if (score < bestScore) { bestScore = score; bestF = f; }
+        }
+      }
+    }
+    refTarget = bestF;
+  }
+
+  // ---- 最近威胁 / 猎物 ----
+  let nearestThreat = null, nearestThreatD = Infinity;
+  for (let i = 0; i < threats.length; i++) {
+    const t = threats[i];
+    const d = Math.hypot(t.x - main.x, t.y - main.y);
+    if (d < nearestThreatD) { nearestThreatD = d; nearestThreat = t; }
+  }
+  let nearestPrey = null, nearestPreyD = Infinity;
+  for (let i = 0; i < preys.length; i++) {
+    const t = preys[i];
+    const d = Math.hypot(t.x - main.x, t.y - main.y);
+    if (d < nearestPreyD) { nearestPreyD = d; nearestPrey = t; }
+  }
+
+  // ---- 合力 ----
+  let { fx, fy } = computeHeuristicForce(
+    main, threats, preys, neutrals, nearViruses, refTarget
+  );
+  let fm = Math.hypot(fx, fy);
+
+  /* ======================================================== */
+  /* ★ 虚拟圆弧切向逃生                                        */
+  /* ======================================================== */
+  let inCornerEscape = false;
+  if (nearestThreat && nearestThreatD < HEUR.ESCAPE_THREAT_D) {
+    // 最近角落
+    const corners = [[0,0],[WORLD,0],[0,WORLD],[WORLD,WORLD]];
+    let ccx = 0, ccy = 0, ccd2 = 1e18;
+    for (let i = 0; i < 4; i++) {
+      const dx = corners[i][0] - main.x;
+      const dy = corners[i][1] - main.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < ccd2) { ccd2 = d2; ccx = corners[i][0]; ccy = corners[i][1]; }
+    }
+    const ccd = Math.sqrt(ccd2);
+
+    if (ccd < HEUR.ESCAPE_CORNER_D && ccd > 1) {
+      const t2mx = main.x - nearestThreat.x;
+      const t2my = main.y - nearestThreat.y;
+      const t2md = Math.hypot(t2mx, t2my) || 1;
+      const m2cx = ccx - main.x;
+      const m2cy = ccy - main.y;
+
+      const cosA = (t2mx / t2md) * (m2cx / ccd) + (t2my / t2md) * (m2cy / ccd);
+      
+      if (cosA > HEUR.ESCAPE_COS_A) {
+        // ★ 计算虚拟圆角（与两边相切，AI 在圆上）
+        // 到最近角的两条边的距离
+        const dL = main.x;
+        const dR = WORLD - main.x;
+        const dT = main.y;
+        const dB = WORLD - main.y;
+
+        let dxEdge, dyEdge, signX, signY;
+        if (dL < dR) { dxEdge = dL; signX = 1; }
+        else         { dxEdge = dR; signX = -1; }
+        if (dT < dB) { dyEdge = dT; signY = 1; }
+        else         { dyEdge = dB; signY = -1; }
+
+        // 解 R² - 2(dx+dy)R + (dx²+dy²) = 0，取大解
+        const sumEdge = dxEdge + dyEdge;
+        const disc = Math.max(0, 2 * dxEdge * dyEdge);
+        const R_corner = sumEdge + Math.sqrt(disc);
+
+        // 角落坐标
+        const cornerX = signX > 0 ? 0 : WORLD;
+        const cornerY = signY > 0 ? 0 : WORLD;
+
+        // 圆心 = 角落 + 内向方向 × R
+        const ccx = cornerX + signX * R_corner;
+        const ccy = cornerY + signY * R_corner;
+
+        // 径向：圆心 → AI
+        const rxRaw = main.x - ccx;
+        const ryRaw = main.y - ccy;
+        const rlen = Math.hypot(rxRaw, ryRaw) || 1;
+        const rx = rxRaw / rlen;
+        const ry = ryRaw / rlen;
+
+        // 原始切向（垂直径向）
+        let t1x = -ry, t1y = rx;
+
+        // ★ 方向性削弱：贴哪条边，就削哪个轴的分量
+        const ER = HEUR.ESCAPE_EDGE_RANGE;
+        const edgeL = 1 - Math.min(1, main.x / ER);
+        const edgeR = 1 - Math.min(1, (WORLD - main.x) / ER);
+        const edgeT = 1 - Math.min(1, main.y / ER);
+        const edgeB = 1 - Math.min(1, (WORLD - main.y) / ER);
+        const xScale = 1 - Math.max(edgeL, edgeR) * HEUR.ESCAPE_EDGE_DAMP;
+        const yScale = 1 - Math.max(edgeT, edgeB) * HEUR.ESCAPE_EDGE_DAMP;
+
+        t1x *= xScale;
+        t1y *= yScale;
+
+        const t1m = Math.hypot(t1x, t1y);
+
+        if (t1m > HEUR.ESCAPE_MIN_LEN) {
+          t1x /= t1m;
+          t1y /= t1m;
+
+          // ★ 只在首次进入逃逸时评估方向，之后锁定
+          let sign;
+          if (p._escapeSign === undefined) {
+            // 首次进入：用"沿弧走多远后离威胁更远"来选
+            const STEP = HEUR.ESCAPE_STEP;
+            const d1 = Math.hypot(
+              main.x + t1x * STEP - nearestThreat.x,
+              main.y + t1y * STEP - nearestThreat.y
+            );
+            const d2 = Math.hypot(
+              main.x - t1x * STEP - nearestThreat.x,
+              main.y - t1y * STEP - nearestThreat.y
+            );
+            // 差异太小时随机打破对称
+            if (Math.abs(d1 - d2) < HEUR.ESCAPE_SYM_TOL) {
+              p._escapeSign = Math.random() < 0.5 ? 1 : -1;
+            } else {
+              p._escapeSign = d1 >= d2 ? 1 : -1;
+            }
+          }
+          sign = p._escapeSign;   // ★ 遭遇中途不再改变
+
+          // 补足式切向力：只补缺口，径向完整保留
+          const tanProj = fx * t1x + fy * t1y;
+          const targetTan = sign * HEUR.ESCAPE_TANGENT;
+          const deficit = targetTan - tanProj;
+
+          if (deficit * sign > 0) {
+            fx += t1x * deficit;
+            fy += t1y * deficit;
+          }
+
+          fm = Math.hypot(fx, fy);
+          inCornerEscape = true;
+        }
+        // else：切向趋零 → 中央拉力接管
+      }
+    }
+  }
+  if (!inCornerEscape) p._escapeSign = undefined;
+
+  /* ======================================================== */
+  /* ★ 自信逃逸摆动（逃生时禁用）                              */
+  /* ======================================================== */
+  if (!inCornerEscape && nearestThreat && fm > 1) {
+    const smooth = t => t * t * (3 - 2 * t);
+    const clamp01 = x => x < 0 ? 0 : (x > 1 ? 1 : x);
+
+    const ratio = nearestThreat.mass / myMass;
+    const massFactor = smooth(clamp01((ratio - 1.15) / (3.0 - 1.15)));
+
+    const d_lo = main.r + 80;
+    const d_hi = main.r + 500;
+    const distFactor = 1 - smooth(clamp01((nearestThreatD - d_lo) / (d_hi - d_lo)));
+
+    const threatIndex = 0.55 * massFactor + 0.45 * distFactor;
+    const MAX_SWAY = 0.6;
+    const swayAmount = (1 - threatIndex) * MAX_SWAY;
+
+    if (swayAmount > 0.03) {
+      let ex = main.x - nearestThreat.x;
+      let ey = main.y - nearestThreat.y;
+      const ed = Math.hypot(ex, ey) || 1;
+      ex /= ed; ey /= ed;
+
+      const p1x = -ey, p1y = ex;
+      const p2x = ey,  p2y = -ex;
+
+      let s1 = 0, s2 = 0;
+      const gi = gxOf(main.x), gj = gyOf(main.y);
+      const j0 = Math.max(0, gj - 4), j1 = Math.min(GC - 1, gj + 4);
+      const i0 = Math.max(0, gi - 4), i1 = Math.min(GC - 1, gi + 4);
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const bucket = foodBuckets[j * GC + i];
+          for (let k = 0; k < bucket.length; k++) {
+            const f = bucket[k];
+            const fdx = f.x - main.x, fdy = f.y - main.y;
+            const fd = Math.hypot(fdx, fdy) || 1;
+            if (fd > 700) continue;
+            const fwd = fdx * ex + fdy * ey;
+            if (fwd < 50) continue;
+            const side = fdx * p1x + fdy * p1y;
+            const w = 1 / (fd + 1);
+            if (side > 0) s1 += w; else s2 += w;
+          }
+        }
+      }
+
+      const px = s1 >= s2 ? p1x : p2x;
+      const py = s1 >= s2 ? p1y : p2y;
+
+      fx += px * fm * swayAmount;
+      fy += py * fm * swayAmount;
+      fm = Math.hypot(fx, fy);
+    }
+  }
+
+  // ---- 目标点 ----
+  let tx, ty;
+  if (fm > 1) {
+    tx = main.x + (fx / fm) * HEUR.STRIDE;
+    ty = main.y + (fy / fm) * HEUR.STRIDE;
+  } else if (refTarget) {
+    tx = refTarget.x; ty = refTarget.y;
+  } else {
+    p.wanderX = 250 + Math.random() * (WORLD - 500);
+    p.wanderY = 250 + Math.random() * (WORLD - 500);
+    tx = p.wanderX; ty = p.wanderY;
+  }
+
+  // 保证 target 距 main 至少 PREY_MIN_DIST
+  {
+    const dx = tx - main.x, dy = ty - main.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 1 && d < HEUR.PREY_MIN_DIST) {
+      tx = main.x + (dx / d) * HEUR.PREY_MIN_DIST;
+      ty = main.y + (dy / d) * HEUR.PREY_MIN_DIST;
+    }
+  }
+
+  // ---- 目标平滑 ----
+  if (p._smoothTx === undefined) {
+    p._smoothTx = tx;
+    p._smoothTy = ty;
+  }
+  const a = HEUR.TARGET_SMOOTH;
+  p._smoothTx = p._smoothTx * (1 - a) + tx * a;
+  p._smoothTy = p._smoothTy * (1 - a) + ty * a;
+
+  const margin = 20;
+  p.target.x = Math.max(margin, Math.min(WORLD - margin, p._smoothTx));
+  p.target.y = Math.max(margin, Math.min(WORLD - margin, p._smoothTy));
+
+  /* ======================================================== */
+  /* ★ 分裂决策                                                */
+  /* ======================================================== */
+  if (p.splitCd <= 0 && p.cells.length < 4) {
+    // 1. 被追且贴脸 → 分裂加速逃逸
+    if (nearestThreatD < main.r + 180 && myMass > 100 &&
+        nearestThreat && nearestThreat.mass / 2 > myMass * 1.15) {
+      p.splitCd = 2.0;
+      splitPlayer(p);
+    }
+    // 2. 周围安全 + 猎物在中距离 → 分裂加速追捕
+    else if (nearestThreatD > 700 && nearestPrey &&
+             nearestPreyD > main.r + 100 && nearestPreyD < 600 &&
+             myMass > 120 && myMass > nearestPrey.mass * 3) {
+      p.splitCd = 1.5;
+      splitPlayer(p);
+    }
+    // 3. 猎物贴脸 → 分裂扑食
+    else if (nearestPrey && nearestPreyD < main.r + 90 &&
+             myMass > nearestPrey.mass * 2.2 && myMass > 80 &&
+             p.cells.length < 5) {
+      p.splitCd = 3;
+      splitPlayer(p);
+    }
+  }
+}
+
+/* ============================================================ */
+/* 动作应用                                                      */
+/* ============================================================ */
+function applyAction(p, action) {
+  if (p.cells.length === 0) return;
+
+  const main = _pickMain(p);
+  if (!main) return;
+
+  const ax = action[0], ay = action[1];
+  const aSplit = action[2], aEject = action[3];
+
+  p.target.x = main.x + ax * MOVE_SCALE;
+  p.target.y = main.y + ay * MOVE_SCALE;
+
+  const margin = 20;
+  p.target.x = Math.max(margin, Math.min(WORLD - margin, p.target.x));
+  p.target.y = Math.max(margin, Math.min(WORLD - margin, p.target.y));
+
+  if (aSplit > SPLIT_THRESHOLD && p.splitCd <= 0) {
+    if (splitPlayer(p)) p.splitCd = 0.45;
+  }
+  if (aEject > EJECT_THRESHOLD && p.ejectCd <= 0) {
+    ejectMass(p);
+    p.ejectCd = 0.16;
+  }
+}
+
+/* ============================================================
+   神经网络 AI
+   ============================================================ */
+function aiThinkNeural(p) {
+  if (!p.brain || p.cells.length === 0) return;
+  const obs = encodeObservation(p);
+
+  let out;
+  try {
+    out = p.brain.forward(obs);
+  } catch (e) {
+    p.brain = null; // 出错回退
+    aiThinkReactive(p);
+    return;
+  }
+  for (let i = 0; i < 4; i++) {
+    if (!isFinite(out[i])) {
+      p.brain = null;
+      aiThinkReactive(p);
+      return;
+    }
+  }
+  applyAction(p, out);
+}
+
+/* ============================================================
+   AI 分派器
+   ============================================================ */
+function aiThink(p, dt) {
+  p.aiTimer -= dt;
+  if (p.aiTimer > 0) return;
+
+  const useNeural = (aiMode === 'neural' || aiMode === 'auto') && p.brain;
+  if (useNeural) {
+    p.aiTimer = 1 / 30;
+    aiThinkNeural(p);
+  } else {
+    p.aiTimer = 0.12 + Math.random() * 0.18;
+    aiThinkReactive(p);
+  }
+}
+
+/* ============================================================
+   MOVEMENT
+   ============================================================ */
+function moveCells(dt) {
+  const damp = Math.exp(-5.5 * dt);
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    const cells = p.cells;
+    for (let j = 0; j < cells.length; j++) {
+      const c = cells[j];
+      c.prevX = c.x;
+      c.prevY = c.y;
+
+      const dx = p.target.x - c.x;
+      const dy = p.target.y - c.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+
+      if (d > 0.5) {
+        const spd = speedOf(c.mass);
+        const f = Math.min(1, d / (c.r * 0.7 + 40));
+        const step = spd * f * dt;
+        c.x += (dx / d) * step;
+        c.y += (dy / d) * step;
+      }
+
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.vx *= damp;
+      c.vy *= damp;
+      if (Math.abs(c.vx) < 1) c.vx = 0;
+      if (Math.abs(c.vy) < 1) c.vy = 0;
+
+      const r = c.r;
+      if (c.x < r) { c.x = r; c.vx = 0; }
+      else if (c.x > WORLD - r) { c.x = WORLD - r; c.vx = 0; }
+      if (c.y < r) { c.y = r; c.vy = 0; }
+      else if (c.y > WORLD - r) { c.y = WORLD - r; c.vy = 0; }
+    }
+  }
+}
+
+function updateEjected(dt) {
+  const damp = Math.exp(-3.5 * dt);
+  for (let i = 0; i < ejected.length; i++) {
+    const e = ejected[i];
+    e.life += dt;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.vx *= damp;
+    e.vy *= damp;
+    const r = 4 * Math.sqrt(e.mass);
+    if (e.x < r) { e.x = r; e.vx *= -0.3; }
+    else if (e.x > WORLD - r) { e.x = WORLD - r; e.vx *= -0.3; }
+    if (e.y < r) { e.y = r; e.vy *= -0.3; }
+    else if (e.y > WORLD - r) { e.y = WORLD - r; e.vy *= -0.3; }
+  }
+}
+
+/* ============================================================
+   COLLISIONS
+   ============================================================ */
+function collide(dt) {
+  const all = [];
+  for (let i = 0; i < players.length; i++) {
+    const cells = players[i].cells;
+    for (let j = 0; j < cells.length; j++) all.push(cells[j]);
+  }
+
+  for (let ai = 0; ai < all.length; ai++) {
+    const a = all[ai];
+    if (a.dead) continue;
+    let ar = a.r;
+
+    const i0 = gxOf(a.x - ar), i1 = gxOf(a.x + ar);
+    const j0 = gyOf(a.y - ar), j1 = gyOf(a.y + ar);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const bucket = foodBuckets[j * GC + i];
+        for (let k = 0; k < bucket.length; k++) {
+          const f = bucket[k];
+          if (f.dead) continue;
+          const dx = f.x - a.x, dy = f.y - a.y;
+          if (dx * dx + dy * dy < ar * ar) {
+            f.dead = true;
+            a.mass += f.mass;
+          }
+        }
+      }
+    }
+    ar = a.r;
+
+    for (let k = 0; k < ejected.length; k++) {
+      const e = ejected[k];
+      if (e.dead || e.life < 0.18) continue;
+      const dx = e.x - a.x, dy = e.y - a.y;
+      const rr = ar + 3;
+      if (dx * dx + dy * dy < rr * rr) {
+        e.dead = true;
+        a.mass += e.mass;
+      }
+    }
+    ar = a.r;
+
+    if (a.mass >= VIRUS_POP_MASS) {
+      for (let k = 0; k < viruses.length; k++) {
+        const v = viruses[k];
+        if (v.dead) continue;
+        const dx = v.x - a.x, dy = v.y - a.y;
+        const dd = Math.sqrt(dx * dx + dy * dy);
+        if (dd < ar - VIRUS_RADIUS * 0.35) {
+          if (!popCell(a)) burstCellIntoFood(a);
+          v.dead = true;
+          break;
+        }
+      }
+    }
+  }
+
+  for (let ai = 0; ai < all.length; ai++) {
+    const a = all[ai];
+    if (a.dead) continue;
+    let ar = a.r;
+
+    const i0 = gxOf(a.x - ar), i1 = gxOf(a.x + ar);
+    const j0 = gyOf(a.y - ar), j1 = gyOf(a.y + ar);
+
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const bucket = cellBuckets[j * GC + i];
+        for (let k = 0; k < bucket.length; k++) {
+          const b = bucket[k];
+          if (b === a || b.dead || a.dead) continue;
+
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const d2 = dx * dx + dy * dy;
+          const br = b.r;
+          const sum = ar + br;
+          if (d2 > sum * sum) continue;
+
+          const d = Math.sqrt(d2) || 0.0001;
+
+          if (a.owner === b.owner) {
+            const kk = a.springK < b.springK ? a.springK : b.springK;
+            const cd = a.mergeCd > b.mergeCd ? a.mergeCd : b.mergeCd;
+
+            if (cd <= 0 && d < Math.max(ar, br)) {
+              mergeCells(a, b);
+              ar = a.r;
+            } else if (d < sum && (kk > 0 || cd > 0)) {
+              const ov = sum - d;
+              const nx = dx / d, ny = dy / d;
+              const effK = kk > 0 ? kk : 60;
+              const frac = 1 - Math.exp(-effK * dt);
+              const tm = a.mass + b.mass;
+              const wa = b.mass / tm;
+              const wb = a.mass / tm;
+
+              a.x -= nx * ov * frac * wa;
+              a.y -= ny * ov * frac * wa;
+              b.x += nx * ov * frac * wb;
+              b.y += ny * ov * frac * wb;
+
+              const rvn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+              if (rvn < 0) {
+                const bleed = -rvn * 0.5;
+                a.vx -= nx * bleed * wa;
+                a.vy -= ny * bleed * wa;
+                b.vx += nx * bleed * wb;
+                b.vy += ny * bleed * wb;
+              }
+            }
+          } else if (a.mass > b.mass * 1.15 && b.mass > MIN_MASS) {
+            if (d < ar - br * 0.4) {
+              a.mass += b.mass;
+              killCell(b);
+              ar = a.r;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/* ============================================================
+   POST-PROCESS
+   ============================================================ */
+function postProcess() {
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    const m = p.mass;
+    if (m > p.bestMass) p.bestMass = m;
+  }
+
+  let removedFood = 0;
+  for (let i = foods.length - 1; i >= 0; i--) {
+    if (foods[i].dead) { foods.splice(i, 1); removedFood++; }
+  }
+  for (let i = 0; i < removedFood; i++) spawnFood();
+
+  for (let i = viruses.length - 1; i >= 0; i--) {
+    if (viruses[i].dead) viruses.splice(i, 1);
+  }
+  while (viruses.length < VIRUS_TARGET) spawnVirus();
+
+  for (let i = ejected.length - 1; i >= 0; i--) {
+    if (ejected[i].dead) ejected.splice(i, 1);
+  }
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.cells.length === 0 && !p.dead) {
+      p.dead = true;
+      if (p.isAI) p.respawnAt = time + RESPAWN_DELAY;
+      else onHumanDeath();
+    }
+  }
+}
+
+function onHumanDeath() {
+  deathInfo.textContent = 'Final mass: ' + Math.round(human.bestMass || 0);
+  overlayEl.classList.remove('hidden');
+}
+
+/* ============================================================
+   CAMERA
+   ============================================================ */
+function updateCamera(dt) {
+  if (human.cells.length === 0) return;
+
+  let mx = 0, my = 0, tm = 0;
+  for (let i = 0; i < human.cells.length; i++) {
+    const c = human.cells[i];
+    mx += c.x * c.mass;
+    my += c.y * c.mass;
+    tm += c.mass;
+  }
+  if (tm > 0) { mx /= tm; my /= tm; }
+
+  const k = 1 - Math.exp(-9 * dt);
+  camX += (mx - camX) * k;
+  camY += (my - camY) * k;
+
+  const ts = 1.1 * Math.pow(START_MASS / Math.max(START_MASS, tm), 0.24);
+  targetScale = Math.max(0.28, Math.min(1.5, ts));
+  scale += (targetScale - scale) * (1 - Math.exp(-4 * dt));
+}
+
+/* ============================================================
+   UPDATE
+   ============================================================ */
+function update(dt) {
+  _obsDt = dt;
+  time += dt;
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.splitCd > 0) p.splitCd -= dt;
+    if (p.ejectCd > 0) p.ejectCd -= dt;
+  }
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.isAI && p.dead && time >= p.respawnAt) spawnPlayer(p);
+  }
+
+  if (human.cells.length > 0) {
+    human.target.x = camX + (mouse.x - W / 2) / scale;
+    human.target.y = camY + (mouse.y - H / 2) / scale;
+    if (keys['Space'] && human.splitCd <= 0) {
+      if (splitPlayer(human)) human.splitCd = 0.45;
+    }
+    if (keys['KeyW'] && human.ejectCd <= 0) { ejectMass(human); human.ejectCd = 0.16; }
+  }
+
+  buildGrid();
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (p.isAI && p.cells.length > 0) aiThink(p, dt);
+  }
+
+  moveCells(dt);
+
+  const springDecay = Math.exp(-SPRING_DECAY * dt);
+  for (let i = 0; i < players.length; i++) {
+    const cells = players[i].cells;
+    for (let j = 0; j < cells.length; j++) {
+      const c = cells[j];
+      if (c.mergeCd > 0) { c.mergeCd -= dt; if (c.mergeCd < 0) c.mergeCd = 0; }
+      if (c.springK > 0) {
+        c.springK *= springDecay;
+        if (c.springK < SPRING_MIN) c.springK = 0;
+      }
+    }
+  }
+
+  updateEjected(dt);
+  collide(dt);
+  postProcess();
+  updateCamera(dt);
+}
+
+/* ============================================================
+   RENDERING
+   ============================================================ */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawVirus(x, y) {
+  const spikes = 18;
+  ctx.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const ang = (i / (spikes * 2)) * TAU;
+    const rr = i % 2 === 0 ? VIRUS_RADIUS * 1.12 : VIRUS_RADIUS * 0.86;
+    const px = x + Math.cos(ang) * rr;
+    const py = y + Math.sin(ang) * rr;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(58,200,110,0.92)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(28,138,68,1)';
+  ctx.stroke();
+}
+
+function drawCell(c) {
+  const p = c.owner;
+  const r = c.r;
+  const screenR = r * scale;
+
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, r, 0, TAU);
+  ctx.fillStyle = 'hsl(' + p.hue + ',72%,54%)';
+  ctx.fill();
+  ctx.lineWidth = Math.max(2 / scale, r * 0.09);
+  ctx.strokeStyle = 'hsl(' + p.hue + ',72%,36%)';
+  ctx.stroke();
+
+  if (p === human) {
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r * 0.92, 0, TAU);
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+    ctx.lineWidth = Math.max(1 / scale, r * 0.04);
+    ctx.stroke();
+  }
+
+  if (screenR > 18) {
+    const fs = Math.max(11 / scale, Math.min(r * 0.42, 44 / scale));
+    ctx.font = '700 ' + fs + 'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = fs * 0.16;
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillStyle = '#ffffff';
+
+    const nameY = screenR > 34 ? c.y - fs * 0.35 : c.y;
+    ctx.strokeText(p.name, c.x, nameY);
+    ctx.fillText(p.name, c.x, nameY);
+
+    if (screenR > 40) {
+      const fs2 = fs * 0.62;
+      ctx.font = '600 ' + fs2 + 'px system-ui, sans-serif';
+      ctx.lineWidth = fs2 * 0.18;
+      ctx.strokeText(Math.round(c.mass), c.x, c.y + fs * 0.62);
+      ctx.fillText(Math.round(c.mass), c.x, c.y + fs * 0.62);
+    }
+  }
+}
+
+function drawHUD() {
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  const pm = Math.round(human.mass);
+  ctx.font = '700 22px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillText('Mass ' + pm, 21, 19);
+  ctx.fillStyle = '#e8eefc';
+  ctx.fillText('Mass ' + pm, 20, 18);
+
+  // AI 模式标识
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(160,180,210,0.7)';
+  const modeLabel = CellularAI.hasModel
+    ? (aiMode === 'heuristic' ? 'AI: heuristic' : 'AI: neural gen ' + (CellularAI.modelMeta?.generation ?? 0))
+    : (aiMode === 'neural' ? 'AI: neural (no model)' : 'AI: heuristic');
+  ctx.fillText(modeLabel, 20, 48);
+
+  const sorted = players.slice().sort((a, b) => b.mass - a.mass).slice(0, 10);
+  const lw = 194;
+  const lx = W - lw - 16;
+  const ly = 16;
+  const lh = 30 + sorted.length * 20;
+
+  ctx.fillStyle = 'rgba(10,14,22,0.58)';
+  roundRect(lx, ly, lw, lh, 10);
+  ctx.fill();
+
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.fillStyle = '#8ea0c0';
+  ctx.textAlign = 'center';
+  ctx.fillText('LEADERBOARD', lx + lw / 2, ly + 9);
+
+  ctx.textAlign = 'left';
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i];
+    const y = ly + 30 + i * 20;
+    ctx.font = (p === human ? '700 ' : '500 ') + '14px system-ui, sans-serif';
+    ctx.fillStyle = p === human ? '#7cc4ff' : 'hsl(' + p.hue + ',70%,68%)';
+    const nm = p.name.length > 12 ? p.name.slice(0, 12) : p.name;
+    ctx.fillText((i + 1) + '. ' + nm, lx + 12, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(230,238,255,0.85)';
+    ctx.fillText(Math.round(p.mass), lx + lw - 12, y);
+    ctx.textAlign = 'left';
+  }
+
+  const mw = Math.min(160, W * 0.28);
+  const mh = mw;
+  const mx = W - mw - 16;
+  const my = H - mh - 16;
+
+  ctx.fillStyle = 'rgba(10,14,22,0.58)';
+  roundRect(mx, my, mw, mh, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  roundRect(mx, my, mw, mh, 10);
+  ctx.stroke();
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    for (let j = 0; j < p.cells.length; j++) {
+      const c = p.cells[j];
+      const px = mx + (c.x / WORLD) * mw;
+      const py = my + (c.y / WORLD) * mh;
+      ctx.beginPath();
+      ctx.arc(px, py, p === human ? 3.6 : 2.4, 0, TAU);
+      ctx.fillStyle = p === human ? '#ffffff' : 'hsl(' + p.hue + ',70%,62%)';
+      ctx.fill();
+    }
+  }
+
+  if (human.cells.length > 0) {
+    const vw = (W / scale / WORLD) * mw;
+    const vh = (H / scale / WORLD) * mh;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mx + (camX / WORLD) * mw - vw / 2, my + (camY / WORLD) * mh - vh / 2, vw, vh);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.font = '500 13px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(180,195,220,0.55)';
+  ctx.fillText('Mouse: move   Space: split   W: eject mass', 20, H - 18);
+}
+
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#0d1017';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-camX, -camY);
+
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  const vx0 = camX - halfW, vx1 = camX + halfW;
+  const vy0 = camY - halfH, vy1 = camY + halfH;
+
+  const step = 100;
+  ctx.beginPath();
+  for (let x = Math.floor(vx0 / step) * step; x <= vx1; x += step) {
+    ctx.moveTo(x, vy0); ctx.lineTo(x, vy1);
+  }
+  for (let y = Math.floor(vy0 / step) * step; y <= vy1; y += step) {
+    ctx.moveTo(vx0, y); ctx.lineTo(vx1, y);
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1 / scale;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,90,90,0.42)';
+  ctx.lineWidth = 5 / scale;
+  ctx.strokeRect(0, 0, WORLD, WORLD);
+
+  for (let i = 0; i < foods.length; i++) {
+    const f = foods[i];
+    if (f.x < vx0 - 12 || f.x > vx1 + 12 || f.y < vy0 - 12 || f.y > vy1 + 12) continue;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.r, 0, TAU);
+    ctx.fillStyle = f.color;
+    ctx.fill();
+  }
+
+  for (let i = 0; i < ejected.length; i++) {
+    const e = ejected[i];
+    if (e.x < vx0 - 24 || e.x > vx1 + 24 || e.y < vy0 - 24 || e.y > vy1 + 24) continue;
+    const r = 4 * Math.sqrt(e.mass);
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, r, 0, TAU);
+    ctx.fillStyle = 'hsl(' + e.hue + ',72%,58%)';
+    ctx.fill();
+  }
+
+  for (let i = 0; i < viruses.length; i++) {
+    const v = viruses[i];
+    if (v.x < vx0 - 60 || v.x > vx1 + 60 || v.y < vy0 - 60 || v.y > vy1 + 60) continue;
+    drawVirus(v.x, v.y);
+  }
+
+  const list = [];
+  for (let i = 0; i < players.length; i++) {
+    const cells = players[i].cells;
+    for (let j = 0; j < cells.length; j++) {
+      const c = cells[j];
+      const r = c.r;
+      if (c.x + r < vx0 || c.x - r > vx1 || c.y + r < vy0 || c.y - r > vy1) continue;
+      list.push(c);
+    }
+  }
+  list.sort((a, b) => a.mass - b.mass);
+  for (let i = 0; i < list.length; i++) drawCell(list[i]);
+
+  ctx.restore();
+  drawHUD();
+}
+
+/* ============================================================
+   SETUP / RESET
+   ============================================================ */
+const AI_NAMES = ['Nova', 'Pixel', 'Kraken', 'Zeta', 'Orbit', 'Quark', 'Vortex',
+                  'Ember', 'Frost', 'Comet', 'Nebula', 'Rogue', 'Drift', 'Pulse',
+                  'Flux', 'Havoc', 'Onyx', 'Blitz'];
+
+function resetGame() {
+  players.length = 0;
+  foods.length = 0;
+  ejected.length = 0;
+  viruses.length = 0;
+  time = 0;
+
+  human = new Player(0, 'You', 205, false);
+  players.push(human);
+
+  for (let i = 0; i < AI_COUNT; i++) {
+    const hue = (i * 47 + 20) % 360;
+    players.push(new Player(i + 1, AI_NAMES[i % AI_NAMES.length], hue, true));
+  }
+
+  for (let i = 0; i < FOOD_TARGET; i++) spawnFood();
+  for (let i = 0; i < VIRUS_TARGET; i++) spawnVirus();
+  for (let i = 0; i < players.length; i++) spawnPlayer(players[i]);
+
+  overlayEl.classList.add('hidden');
+}
+
+/* ============================================================
+   CellularAI 对外接口
+   ============================================================ */
+function b64ToF32(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Float32Array(u8.buffer);
+}
+
+const _REQUIRED_KEYS = ['Wz','Uz','bz','Wr','Ur','br','Wh','Uh','bh','Wo','bo'];
+
+const CellularAI = {
+  version: 1,
+  hasModel: false,
+  modelMeta: null,
+  _params: null,
+
+  encode: encodeObservation,
+  apply: applyAction,
+
+  loadModel(data) {
+    if (!data || data.version !== 1) { console.warn('[CellularAI] version mismatch'); return false; }
+    if (!data.arch || data.arch.type !== 'gru') { console.warn('[CellularAI] arch.type != gru'); return false; }
+    if (data.arch.input !== OBS_SIZE) { console.warn('[CellularAI] input size mismatch'); return false; }
+    if (data.arch.hidden !== GRU_HIDDEN) { console.warn('[CellularAI] hidden size mismatch'); return false; }
+    if (data.arch.output !== ACTION_SIZE) { console.warn('[CellularAI] output size mismatch'); return false; }
+    if (!data.params) { console.warn('[CellularAI] params missing'); return false; }
+
+    const params = {};
+    for (const k of _REQUIRED_KEYS) {
+      if (!data.params[k]) { console.warn('[CellularAI] missing param:', k); return false; }
+      try { params[k] = b64ToF32(data.params[k]); }
+      catch (e) { console.warn('[CellularAI] decode failed:', k); return false; }
+    }
+
+    this._params = params;
+    this.hasModel = true;
+    this.modelMeta = data.meta || {};
+
+    // 如果当前模式允许，立即挂载到已有 AI
+    if (aiMode === 'neural' || aiMode === 'auto') {
+      for (const p of players) {
+        if (p.isAI) {
+          if (!p.brain) p.brain = new GRU(OBS_SIZE, GRU_HIDDEN, ACTION_SIZE);
+          p.brain.setParams(params);
+          p.brain.reset();
+        }
+      }
+    }
+    console.log('[CellularAI] model loaded, gen=' + (this.modelMeta.generation ?? '?'));
+    return true;
+  },
+
+  setMode(mode) {
+    if (mode !== 'heuristic' && mode !== 'neural' && mode !== 'auto') return;
+    aiMode = mode;
+
+    if ((mode === 'neural' || mode === 'auto') && this.hasModel) {
+      for (const p of players) {
+        if (p.isAI) {
+          if (!p.brain) p.brain = new GRU(OBS_SIZE, GRU_HIDDEN, ACTION_SIZE);
+          if (!p.brain._loaded) {
+            p.brain.setParams(this._params);
+            p.brain._loaded = true;
+          }
+        }
+      }
+    }
+  },
+
+  getStats() {
+    return {
+      mode: aiMode,
+      hasModel: this.hasModel,
+      generation: this.modelMeta ? (this.modelMeta.generation ?? 0) : 0,
+      aiCount: players.filter(p => p.isAI).length
+    };
+  }
+};
+
+/* ============================================================
+   CellularAI.debug — 一致性测试专用
+   ============================================================ */
+CellularAI.debug = {
+  _seed: 0,
+  _origRandom: Math.random,
+
+  seedRandom(s) {
+    this._seed = s >>> 0;
+    const self = this;
+    Math.random = function () {
+      self._seed = (self._seed * 1664525 + 1013904223) >>> 0;
+      return self._seed / 4294967296;
+    };
+  },
+
+  restoreRandom() {
+    Math.random = this._origRandom;
+  },
+  forwardTest() {
+    if (!CellularAI._params) return null;
+    const I = OBS_SIZE;
+    const input = new Float32Array(I);
+    for (let i = 0; i < I; i++) input[i] = i / I;
+    const gru = new GRU(OBS_SIZE, GRU_HIDDEN, ACTION_SIZE);
+    gru.setParams(CellularAI._params);
+    gru.reset();
+    const out = gru.forward(input);
+    return { input: Array.from(input), output: Array.from(out) };
+  },
+
+  getScenario(name) {
+    const S = {
+      move_eat: {
+        time: 0,
+        players: [
+          { id: 0, name: 'P0', hue: 0, isAI: false,
+            target: { x: 3400, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 3000, y: 3000, mass: 100, vx: 0, vy: 0,
+                      prevX: 3000, prevY: 3000, springK: 0, mergeCd: 0 }] }
+        ],
+        foods: [
+          { x: 3050, y: 3000, mass: 2 },
+          { x: 3100, y: 3000, mass: 2 },
+          { x: 3150, y: 3000, mass: 2 }
+        ],
+        ejected: [], viruses: []
+      },
+
+      eat_enemy: {
+        time: 0,
+        players: [
+          { id: 0, name: 'P0', hue: 0, isAI: false,
+            target: { x: 3400, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 3000, y: 3000, mass: 100, vx: 0, vy: 0,
+                      prevX: 3000, prevY: 3000, springK: 0, mergeCd: 0 }] },
+          { id: 1, name: 'P1', hue: 120, isAI: false,
+            target: { x: 3200, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 3200, y: 3000, mass: 30, vx: 0, vy: 0,
+                      prevX: 3200, prevY: 3000, springK: 0, mergeCd: 0 }] }
+        ],
+        foods: [], ejected: [], viruses: []
+      },
+
+      split_merge: {
+        time: 0,
+        players: [
+          { id: 0, name: 'P0', hue: 0, isAI: false,
+            target: { x: 3400, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 3000, y: 3000, mass: 200, vx: 0, vy: 0,
+                      prevX: 3000, prevY: 3000, springK: 0, mergeCd: 0 }] }
+        ],
+        foods: [], ejected: [], viruses: []
+      },
+
+      virus_pop: {
+        time: 0,
+        players: [
+          { id: 0, name: 'P0', hue: 0, isAI: false,
+            target: { x: 3200, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 3000, y: 3000, mass: 250, vx: 0, vy: 0,
+                      prevX: 3000, prevY: 3000, springK: 0, mergeCd: 0 }] }
+        ],
+        foods: [], ejected: [],
+        viruses: [{ x: 3050, y: 3000, mass: 100 }]
+      },
+
+      boundary: {
+        time: 0,
+        players: [
+          { id: 0, name: 'P0', hue: 0, isAI: false,
+            target: { x: 0, y: 3000 }, splitCd: 0, ejectCd: 0,
+            cells: [{ x: 50, y: 3000, mass: 100, vx: 0, vy: 0,
+                      prevX: 50, prevY: 3000, springK: 0, mergeCd: 0 }] }
+        ],
+        foods: [], ejected: [], viruses: []
+      }
+    };
+    return JSON.parse(JSON.stringify(S[name] || S.move_eat));
+  },
+
+  load(data) {
+    time = data.time || 0;
+    players.length = 0;
+    foods.length = 0;
+    ejected.length = 0;
+    viruses.length = 0;
+
+    for (const pd of data.players) {
+      const p = new Player(pd.id, pd.name, pd.hue, pd.isAI);
+      p.target.x = pd.target.x;
+      p.target.y = pd.target.y;
+      p.splitCd = pd.splitCd || 0;
+      p.ejectCd = pd.ejectCd || 0;
+      for (const cd of pd.cells) {
+        const c = new Cell(p, cd.x, cd.y, cd.mass);
+        c.vx = cd.vx || 0;
+        c.vy = cd.vy || 0;
+        c.prevX = cd.prevX != null ? cd.prevX : cd.x;
+        c.prevY = cd.prevY != null ? cd.prevY : cd.y;
+        c.springK = cd.springK || 0;
+        c.mergeCd = cd.mergeCd || 0;
+        p.cells.push(c);
+      }
+      players.push(p);
+      if (!pd.isAI && !human) human = p;
+    }
+    for (const fd of data.foods) {
+      foods.push({
+        x: fd.x, y: fd.y, mass: fd.mass,
+        r: 4 * Math.sqrt(fd.mass),
+        color: '#888', dead: false
+      });
+    }
+    for (const ed of (data.ejected || [])) {
+      ejected.push({
+        x: ed.x, y: ed.y, vx: ed.vx, vy: ed.vy,
+        mass: ed.mass, life: ed.life || 0, hue: 0, dead: false
+      });
+    }
+    for (const vd of (data.viruses || [])) {
+      viruses.push({ x: vd.x, y: vd.y, mass: vd.mass, dead: false });
+    }
+  },
+
+  snapshot() {
+    return {
+      time,
+      players: players.map(p => ({
+        id: p.id, name: p.name, hue: p.hue, isAI: p.isAI,
+        target: { x: p.target.x, y: p.target.y },
+        splitCd: p.splitCd, ejectCd: p.ejectCd,
+        cells: p.cells.map(c => ({
+          x: c.x, y: c.y, mass: c.mass,
+          vx: c.vx, vy: c.vy,
+          prevX: c.prevX, prevY: c.prevY,
+          springK: c.springK, mergeCd: c.mergeCd
+        }))
+      })),
+      foods: foods.map(f => ({ x: f.x, y: f.y, mass: f.mass })),
+      ejected: ejected.map(e => ({
+        x: e.x, y: e.y, vx: e.vx, vy: e.vy,
+        mass: e.mass, life: e.life
+      })),
+      viruses: viruses.map(v => ({ x: v.x, y: v.y, mass: v.mass }))
+    };
+  },
+
+  stepNoAI(dt) {
+    _obsDt = dt;
+    time += dt;
+    buildGrid();
+
+    const springDecay = Math.exp(-SPRING_DECAY * dt);
+    for (const p of players) {
+      for (const c of p.cells) {
+        if (c.mergeCd > 0) { c.mergeCd -= dt; if (c.mergeCd < 0) c.mergeCd = 0; }
+        if (c.springK > 0) {
+          c.springK *= springDecay;
+          if (c.springK < SPRING_MIN) c.springK = 0;
+        }
+      }
+    }
+
+    updateEjected(dt);
+    collide(dt);
+
+    // 清理死实体，但不补充、不重生
+    for (let i = foods.length - 1; i >= 0; i--) if (foods[i].dead) foods.splice(i, 1);
+    for (let i = viruses.length - 1; i >= 0; i--) if (viruses[i].dead) viruses.splice(i, 1);
+    for (let i = ejected.length - 1; i >= 0; i--) if (ejected[i].dead) ejected.splice(i, 1);
+    for (const p of players) {
+      for (let i = p.cells.length - 1; i >= 0; i--) {
+        if (p.cells[i].dead) p.cells.splice(i, 1);
+      }
+    }
+  },
+
+  runTest(steps, dt, scenarioName) {
+    steps = steps || 100;
+    dt = dt || (1 / 60);
+    const name = scenarioName || 'move_eat';
+    const init = this.getScenario(name);
+    this.seedRandom(12345);
+    this.load(init);
+    if (name === 'split_merge' && players.length > 0) {
+      splitPlayer(players[0]);
+    }
+    for (let i = 0; i < steps; i++) this.stepNoAI(dt);
+    const snap = this.snapshot();
+    this.restoreRandom();
+    return snap;
+  },
+
+  runAllTests(steps, dt) {
+    const names = ['move_eat', 'eat_enemy', 'split_merge', 'virus_pop', 'boundary'];
+    const out = {};
+    for (const n of names) {
+      out[n] = this.runTest(steps || 100, dt || (1/60), n);
+    }
+    return out;
+  }
+};
+
+window.CellularAI = CellularAI;
+
+/* ============================================================
+   INPUT
+   ============================================================ */
+window.addEventListener('keydown', function (e) {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    e.preventDefault();
+  }
+  keys[e.code] = true;
+});
+window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+window.addEventListener('blur', function () {
+  for (const k in keys) keys[k] = false;
+});
+
+window.addEventListener('pointermove', function (e) {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+}, { passive: true });
+
+respawnBtn.addEventListener('click', function () {
+  overlayEl.classList.add('hidden');
+  spawnPlayer(human);
+});
+
+startBtn.addEventListener('click', function () {
+  if (started) return;
+  started = true;
+  startOverlayEl.classList.add('hidden');
+  startBtn.blur();
+  lastT = 0;
+});
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+let lastT = 0;
+function frame(t) {
+  if (!lastT) lastT = t;
+  let dt = (t - lastT) / 1000;
+  lastT = t;
+  if (dt > 0.05) dt = 0.05;
+  if (dt < 0) dt = 0;
+
+  if (started) update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+resetGame();
+
+// 尝试加载模型（如果 model.js 提前加载了）
+if (window.__CELLULAR_MODEL__) {
+  CellularAI.loadModel(window.__CELLULAR_MODEL__);
+  CellularAI.setMode('auto');
+}
+
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

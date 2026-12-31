@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TypeCraft — Desktop Typing Tutor</title>
+<meta name="description" content="A desktop-only typing tutor that measures WPM, accuracy, errors and time." />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ============ Small-screen friendly message (desktop only app) ============ -->
+<div class="mobile-warning" id="mobileWarning">
+  <div class="mw-card">
+    <div class="mw-icon">🖥️</div>
+    <h1>Desktop / Laptop Only</h1>
+    <p>
+      TypeCraft teaches typing on a <strong>physical computer keyboard</strong>.
+      Please open this page on a laptop or desktop with a screen at least 900&nbsp;px wide.
+    </p>
+  </div>
+</div>
+
+<!-- ================================ APP ================================ -->
+<div class="app" id="app">
+
+  <header class="app-header">
+    <div class="brand">
+      <h1>⌨️ TypeCraft</h1>
+      <p class="subtitle">Learn to touch-type. Accuracy first, speed second.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="btnRestart" type="button">↻ Restart</button>
+      <button class="btn btn-ghost" id="btnStop" type="button">■ Stop</button>
+    </div>
+  </header>
+
+  <nav class="lesson-nav" id="lessonNav" aria-label="Lessons"></nav>
+
+  <!-- ---------------------------- Stats bar ---------------------------- -->
+  <section class="stats-bar" aria-label="Live statistics">
+    <div class="stat">
+      <span class="stat-label">Live WPM</span>
+      <span class="stat-value" id="statWpm">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Accuracy <em>(correct ÷ target)</em></span>
+      <span class="stat-value" id="statAccuracy">—</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Keystroke accuracy <em>(correct keys ÷ keys)</em></span>
+      <span class="stat-value" id="statKeyAccuracy">—</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Errors <em>(⚠ mismatched)</em></span>
+      <span class="stat-value stat-value--bad" id="statErrors">0</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Elapsed time</span>
+      <span class="stat-value" id="statTime">0:00</span>
+    </div>
+  </section>
+
+  <!-- -------------------------- Typing panel -------------------------- -->
+  <section class="typing-panel" id="typingPanel">
+    <div class="lesson-hint" id="lessonHint"></div>
+
+    <div class="text-display" id="textDisplay" aria-live="off"></div>
+
+    <!-- Real input that captures keystrokes; visually hidden but focusable -->
+    <input
+      id="hiddenInput"
+      class="hidden-input"
+      type="text"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      aria-label="Typing input area"
+    />
+
+    <div class="focus-overlay" id="focusOverlay">
+      Click here (or just start typing) to begin
+    </div>
+  </section>
+
+  <!-- --------------------------- Summary ----------------------------- -->
+  <section class="summary hidden" id="summaryPanel" aria-live="polite">
+    <h2 id="summaryTitle">Lesson complete</h2>
+    <p class="summary-note" id="summaryNote"></p>
+
+    <div class="summary-grid">
+      <div class="sum-item"><span>Final WPM</span><strong id="sumWpm">0</strong></div>
+      <div class="sum-item"><span>Accuracy (official)</span><strong id="sumAccuracy">0%</strong></div>
+      <div class="sum-item"><span>Keystroke accuracy</span><strong id="sumKeyAccuracy">0%</strong></div>
+      <div class="sum-item"><span>Errors</span><strong id="sumErrors">0</strong></div>
+      <div class="sum-item"><span>Elapsed time</span><strong id="sumTime">0:00</strong></div>
+    </div>
+
+    <div class="summary-actions">
+      <button class="btn btn-primary" id="btnSummaryRestart" type="button">↻ Try again</button>
+      <button class="btn" id="btnSummaryNext" type="button">Next lesson →</button>
+    </div>
+  </section>
+
+  <!-- ------------------------- Word Drop game ------------------------- -->
+  <section class="game-panel hidden" id="gamePanel">
+    <div class="game-hud">
+      <div class="hud-item"><span>Score</span><strong id="gameScore">0</strong></div>
+      <div class="hud-item"><span>Lives</span><strong id="gameLives">3</strong></div>
+      <div class="hud-item"><span>Time</span><strong id="gameTime">60</strong></div>
+      <div class="hud-item hud-buffer"><span>Typed</span><strong id="gameBuffer">—</strong></div>
+    </div>
+
+    <div class="game-field" id="gameField"></div>
+
+    <div class="game-result hidden" id="gameResult">
+      <h3 id="gameResultTitle">Time's up!</h3>
+      <p id="gameResultText"></p>
+      <button class="btn btn-primary" id="btnGameClose" type="button">Back to lessons</button>
+    </div>
+  </section>
+
+  <!-- ---------------------------- Footer ----------------------------- -->
+  <footer class="app-footer">
+    <h3>How to use</h3>
+    <ul>
+      <li><strong>Type the text above.</strong> The highlighted character is the next one to type.</li>
+      <li><strong>Green = correct, red ⚠ = wrong.</strong> Errors are shown with colour <em>and</em> an underline + counter.</li>
+      <li><strong>Backspace works.</strong> Only the characters that are correct <em>at the end</em> count towards your WPM.</li>
+      <li><strong>The timer starts on your first keystroke</strong> and stops when the text is finished or you press <em>Stop</em>.</li>
+      <li><strong>Two different accuracy metrics</strong> are shown — read the labels: “Accuracy (correct ÷ target)” is the official one, “Keystroke accuracy” counts every key you pressed.</li>
+      <li><strong>Pasting is disabled.</strong> Caps Lock is ignored unless the target character is uppercase.</li>
+      <li>Press <kbd>Esc</kbd> inside the Word Drop game to quit early.</li>
+    </ul>
+  </footer>
+
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
