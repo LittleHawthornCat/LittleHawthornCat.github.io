@@ -308,15 +308,15 @@
             const base = el.__entryDelay || 0;
             el.style.setProperty('--reveal-delay', (base + 0.08).toFixed(2) + 's');
           } else {
-            // 滚动进入视口：等真正进入视口后再错落弹出，延迟上限 0.3s，
-            // 既有逐条上浮的观感，又不会在猛地下滑时卡住
-            el.style.setProperty('--reveal-delay', (0.06 + Math.min(k * 0.06, 0.24)).toFixed(2) + 's');
+            // 滚动进入窗口（90px 提前量）：第一条立即开始上浮，
+            // 同批最多错开 0.15s，猛地下滑也不会先空白一截
+            el.style.setProperty('--reveal-delay', Math.min(k * 0.05, 0.15).toFixed(2) + 's');
             k += 1;
           }
           el.classList.add('in');
           io.unobserve(el);
         });
-      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 30px 0px' });
+      }, { root: inner, threshold: 0.05, rootMargin: '0px 0px 90px 0px' });
       observers.set(inner, io);
       // 只观察已打开面板里尚未显示的条目（关闭的抽屉留给 resetReveals 入栈时再观察）；
       // 初始就有 .in 的（同屏首屏）不再观察
